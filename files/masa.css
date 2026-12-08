@@ -285,3 +285,6 @@
 #isik-oyun .experiment-menu>summary::-webkit-details-marker{display:none}
 #isik-oyun .experiment-menu>summary::marker{content:''}
 #isik-oyun .experiment-menu>summary svg{display:block;width:22px;height:22px;pointer-events:none}
+
+#isik-oyun .experiment-menu>summary{background:linear-gradient(145deg,#ffd08c,#ffb353 60%,#ff9b32);border-color:#ef972d;color:#3e2b15}
+#isik-oyun .experiment-menu>summary:hover{background:linear-gradient(145deg,#ffd797,#ffbd65 60%,#ffa544)}
