@@ -61,6 +61,7 @@ export function configureVideoCamera(camera){
  camera.updateProjectionMatrix();camera.updateMatrixWorld();
  return elevation;
 }
+export const TASK_MAT_DEPTH=(H-(W-803*1.12))/(1.12*Math.sin(Math.PI*50/180));
 export function configureTaskCamera(camera){
  const elevation=T.MathUtils.degToRad(50);
  camera.zoom=1.12;
@@ -147,8 +148,12 @@ export function createLab3D(models,{transparentBackground=false,showTable=true,t
   return object;
  }
  const worktable=prop('Worktable');
- // Extend only the steel surround past the frame; keep the mat and props intact.
- if(taskView)worktable.getObjectByName(T.PropertyBinding.sanitizeNodeName('Yuvarlatılmış çelik tabla')).scale.y=1.6;
+ // Fit the table surround and mat to the frame without moving the props.
+ if(taskView){
+  worktable.getObjectByName(T.PropertyBinding.sanitizeNodeName('Yuvarlatılmış çelik tabla')).scale.y=1.6;
+  // Match the visible mat height to its width, leaving the same pixel margin on every side.
+  worktable.getObjectByName(T.PropertyBinding.sanitizeNodeName('Yuvarlak köşeli kauçuk mat')).scale.y=TASK_MAT_DEPTH/433;
+ }
  worktable.visible=showTable;
  worktable.traverse(part=>{
   if(part.isMesh&&part.material.map)part.material.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());

@@ -266,3 +266,17 @@
 
 #isik-oyun .experiment-settings .object-tabs{flex-wrap:wrap}
 #isik-oyun .experiment-menu>summary:focus-visible{outline:3px solid #1f6298;outline-offset:2px}
+
+/* Keep touch controls usable within short landscape phone screens. */
+@media(pointer:coarse),(max-width:1024px){
+ #isik-oyun .experiment-menu{top:max(8px,1.5%);right:max(8px,1.5%)}
+ #isik-oyun .experiment-menu>summary,#isik-oyun .table-scene .source-light{min-height:44px;display:flex;align-items:center;justify-content:center;font-size:13px;padding:8px 12px}
+ #isik-oyun .experiment-settings{width:min(350px,calc(100cqw - 20px));max-height:calc(100cqh - 72px);overscroll-behavior:contain;scrollbar-gutter:stable}
+ #isik-oyun .experiment-settings button,#isik-oyun .experiment-settings .control-panel button,#isik-oyun .experiment-settings .control-panel .object-tabs button,#isik-oyun .experiment-settings .turn-buttons button{min-height:44px;min-width:44px;font-size:12px;padding:7px 10px}
+ #isik-oyun .experiment-settings .progress-group,#isik-oyun .experiment-settings .angle-setting{display:block;width:100%}
+ #isik-oyun .experiment-settings .angle-setting input{min-height:44px}
+ #isik-oyun .experiment-settings .control-panel{gap:8px}
+ #isik-oyun .story-player button{min-width:44px;min-height:44px;width:44px;height:44px}
+ #isik-oyun .story-markers button{min-width:37px;min-height:37px;width:37px;height:37px;top:-3px}
+ #isik-oyun .player-grip{min-height:32px;min-width:64px;line-height:32px}
+}
