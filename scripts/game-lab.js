@@ -6,7 +6,7 @@ const W=1000,H=562.5,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const INTRO_SECOND_PART=8;
 const VIDEO_NAMES=['Deneye başlıyoruz','Işığın yönünü değiştir','Yeni bir ışık yolu','Işık atölyesi','Birlikte başardık'];
 const NARRATION=[
- {intro:'anlatici-01-01.m4a',turn:'anlatici-01-02.m4a',target:'anlatici-01-03.m4a',success:'anlatici-01-04.m4a'},
+ {intro:'anlatici-01-01.mp3',turn:'anlatici-01-02.m4a',target:'anlatici-01-03.m4a',success:'anlatici-01-04.m4a'},
  {intro:'anlatici-02-01.m4a',next:'anlatici-02-02.m4a',success:'anlatici-02-03.m4a'},
  {intro:'anlatici-03-01.m4a',short:'anlatici-03-02.m4a',first:'anlatici-03-03.m4a',next:'anlatici-03-04.m4a',success:'anlatici-03-05.m4a'}
 ];
@@ -26,7 +26,7 @@ export async function mountGame({resolveAsset,host=document.body}){
   <section class="screen cinema" data-screen="video" hidden><video playsinline preload="metadata" aria-label="Hakan ve Bilge deney videosu"></video><div class="gate" hidden><div><h2 data-id="gate-title"></h2><p data-id="gate-text"></p><button data-action="resume">Devam et</button></div></div></section>
   <section class="screen table-scene" data-screen="task" hidden>
    <canvas width="2000" height="1125" tabindex="0" aria-label="Deney masası. Aynaları, ışık kaynağını ve yıldızı sürükleyebilirsin. Aynanın üzerinde sağa veya sola sürükleyerek kolayca çevirebilirsin."></canvas>
-   <details class="experiment-menu"><summary>Deney kontrolleri</summary><div class="experiment-settings">
+   <details class="experiment-menu"><summary aria-label="Ayarlar" title="Ayarlar"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m9 3-.6 2.1-1.8 1-2.1-.5L2.6 9l1.5 1.6v2.8L2.6 15l1.9 3.4 2.1-.5 1.8 1L9 21h6l.6-2.1 1.8-1 2.1.5 1.9-3.4-1.5-1.6v-2.8L21.4 9l-1.9-3.4-2.1.5-1.8-1L15 3Z"/><circle cx="12" cy="12" r="3.3"/></svg></summary><div class="experiment-settings">
    <div class="task-toolbar">
     <div class="workshop-brand"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 32 36" width="30" height="34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M11 3h10v3l-2 2v9l9 13q2 3-2 3H6q-4 0-2-3l9-13V8l-2-2Z"/><path fill="currentColor" fill-opacity=".35" d="m8 25 5-2 5 2 5-1 5 7H4Z"/><circle cx="16" cy="20" r="1"/><circle cx="19" cy="28" r="1"/></svg></span><div><strong>Işık Atölyesi</strong><span>Deney Alanı · Aynalarla Yıldız</span></div></div>
     <span class="task-counter" data-id="task-number" aria-label="Görev ilerlemesi"></span>
