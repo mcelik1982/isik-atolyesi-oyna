@@ -64,8 +64,9 @@ export function configureVideoCamera(camera){
 export function configureTaskCamera(camera){
  const elevation=T.MathUtils.degToRad(50);
  camera.zoom=1.12;
- camera.position.set(420,OPTICAL_HEIGHT+1200*Math.sin(elevation),300+1200*Math.cos(elevation));
- camera.up.set(0,1,0);camera.lookAt(420,OPTICAL_HEIGHT,300);
+ // Center the mat itself so its top and bottom margins match.
+ camera.position.set(420,-1.9+1200*Math.sin(elevation),290+1200*Math.cos(elevation));
+ camera.up.set(0,1,0);camera.lookAt(420,-1.9,290);
  camera.updateProjectionMatrix();camera.updateMatrixWorld();
  return elevation;
 }
@@ -146,6 +147,8 @@ export function createLab3D(models,{transparentBackground=false,showTable=true,t
   return object;
  }
  const worktable=prop('Worktable');
+ // Extend only the steel surround past the frame; keep the mat and props intact.
+ if(taskView)worktable.getObjectByName(T.PropertyBinding.sanitizeNodeName('Yuvarlatılmış çelik tabla')).scale.y=1.6;
  worktable.visible=showTable;
  worktable.traverse(part=>{
   if(part.isMesh&&part.material.map)part.material.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
@@ -223,7 +226,7 @@ export function createLab3D(models,{transparentBackground=false,showTable=true,t
   const beam=new T.Mesh(beamGeometry,new T.ShaderMaterial({name:'Yumuşak fener demeti',transparent:true,depthWrite:false,blending:T.NormalBlending,toneMapped:false,
    uniforms:{beamLength:{value:1},radii:{value:new T.Vector2(4.2,4.2)},strength:{value:0},endPlane:{value:new T.Vector4(0,0,0,1)},color:{value:new T.Color('#ffe2a5')}},
    vertexShader:`uniform float beamLength;uniform vec2 radii;varying vec2 beamUv;varying vec3 facingNormal;varying vec3 viewDirection;varying vec3 worldPoint;void main(){beamUv=uv;vec3 p=position;p.xz*=mix(radii.x,radii.y,uv.y);p.y*=beamLength;vec4 view=modelViewMatrix*vec4(p,1.0);facingNormal=normalize(normalMatrix*normal);viewDirection=-view.xyz;worldPoint=(modelMatrix*vec4(p,1.0)).xyz;gl_Position=projectionMatrix*view;}`,
-   fragmentShader:`uniform float strength;uniform vec4 endPlane;uniform vec3 color;varying vec2 beamUv;varying vec3 facingNormal;varying vec3 viewDirection;varying vec3 worldPoint;void main(){if(dot(endPlane.xyz,worldPoint)+endPlane.w<0.0)discard;float facing=max(0.0,dot(normalize(facingNormal),normalize(viewDirection)));float soft=pow(facing,1.7);float along=mix(1.0,.55,beamUv.y);gl_FragColor=vec4(color,.34*strength*soft*along);
+   fragmentShader:`uniform float strength;uniform vec4 endPlane;uniform vec3 color;varying vec2 beamUv;varying vec3 facingNormal;varying vec3 viewDirection;varying vec3 worldPoint;void main(){if(dot(endPlane.xyz,worldPoint)+endPlane.w<0.0)discard;float facing=max(0.0,dot(normalize(facingNormal),normalize(viewDirection)));float soft=pow(facing,1.7);float along=mix(1.0,.55,beamUv.y);gl_FragColor=vec4(color,.39*strength*soft*along);
     #include <colorspace_fragment>
    }`}));
   const floor=new T.Mesh(floorGeometry,new T.ShaderMaterial({name:'Hafif masa ışığı',transparent:true,depthWrite:false,toneMapped:false,

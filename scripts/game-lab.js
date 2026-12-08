@@ -254,12 +254,7 @@ export async function mountGame({resolveAsset,host=document.body}){
   if(light.hidden)return;
   const r=canvas.getBoundingClientRect(),sx=r.width/W,sy=r.height/H;
   const objects=lab3d.objectBounds().map(o=>({...o,left:o.left*sx,right:o.right*sx,top:o.top*sy,bottom:o.bottom*sy}));
-  const controls=menu.querySelector('.experiment-settings'),summary=menu.querySelector('summary');
-  const summaryBox=summary.getBoundingClientRect(),settingsBox=controls.getBoundingClientRect();
-  const menuSize={width:menu.open?Math.max(settingsBox.width,summaryBox.width):summaryBox.width,height:summaryBox.height+(menu.open?settingsBox.height+8:0)};
-  const menuAnchor={left:r.width-menuSize.width-12,right:r.width-12,bottom:r.height-menuSize.height-20};
-  const menuPosition=placeOverlay(menuAnchor,menuSize,objects,{width:r.width,height:r.height});
-  if(menuPosition){menu.style.right='auto';menu.style.bottom='auto';menu.style.left=(menuPosition.x+menuSize.width-summaryBox.width)+'px';menu.style.top=(menuPosition.y+menuSize.height-summaryBox.height)+'px';}
+  const controls=menu.querySelector('.experiment-settings');
   const obstacles=[...objects];
   for(const element of [menu,...(menu.open?[controls]:[]),el('player'),action('player-grip')])if(!element.hidden){const b=element.getBoundingClientRect();obstacles.push({left:b.left-r.left,right:b.right-r.left,top:b.top-r.top,bottom:b.bottom-r.top});}
   const b=light.getBoundingClientRect();
