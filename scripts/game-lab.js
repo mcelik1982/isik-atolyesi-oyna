@@ -6,11 +6,11 @@ const W=1000,H=562.5,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const INTRO_SECOND_PART=8;
 const VIDEO_NAMES=['Deneye başlıyoruz','Işığın yönünü değiştir','Yeni bir ışık yolu','Işık atölyesi','Birlikte başardık'];
 const NARRATION=[
- {intro:'anlatici-01-01.mp3',turn:'anlatici-01-02.m4a',target:'anlatici-01-03.m4a',success:'anlatici-01-04.m4a'},
- {intro:'anlatici-02-01.m4a',next:'anlatici-02-02.m4a',success:'anlatici-02-03.m4a'},
- {intro:'anlatici-03-01.m4a',short:'anlatici-03-02.m4a',first:'anlatici-03-03.m4a',next:'anlatici-03-04.m4a',success:'anlatici-03-05.m4a'}
+ {intro:'anlatici-01-01.mp3',turn:'ayna-dondur.m4a',target:'anlatici-01-03.m4a',success:'anlatici-01-04.m4a'},
+ {intro:'anlatici-02-01.m4a',turn:'ayna-dondur.m4a',next:'anlatici-02-02.m4a',success:'anlatici-02-03.m4a'},
+ {intro:'anlatici-03-01.m4a',turn:'ayna-dondur.m4a',short:'anlatici-03-02.m4a',first:'anlatici-03-03.m4a',next:'anlatici-03-04.m4a',success:'anlatici-03-05.m4a'}
 ];
-const EFFECTS={light:'efekt-01.m4a',select:'efekt-02.m4a',turn:'efekt-03.m4a',drag:'efekt-04.m4a',mirror:'efekt-05.m4a',short:'efekt-06.m4a',success:'efekt-07.m4a',transition:'efekt-08.m4a'};
+const EFFECTS={light:'efekt-01.m4a',select:'efekt-02.m4a',mirror:'efekt-05.m4a',short:'efekt-06.m4a',success:'efekt-07.m4a',transition:'efekt-08.m4a'};
 const mirrorSelection=index=>({type:'mirror',index});
 const sameSelection=(a,b)=>a?.type===b?.type&&a?.index===b?.index;
 
@@ -225,8 +225,8 @@ export async function mountGame({resolveAsset,host=document.body}){
   if(!s.done)el('instruction').textContent=s.experiment.editing?'Nesneleri sürükle, aynaları çevir.':'Işığı aç. Aynaları sırayla çevir: '+mirrorOrder(s.task).map(i=>i+1).join(' → ')+' → yıldız.';
  }
  function changed(){s.beam=s.experiment.lightOn?4000:0;s.hitSince=null;controls();}
- function rotate(angle){if(s.done||s.screen!=='task'||s.selection.type==='star')return;const requested=Math.round(angle*10)/10,value=s.selection.type==='mirror'?easyMirrorAngle(s.task,s.experiment,s.selection.index,requested):requested;if(Math.abs(currentAngle()-value)>.05)effect(s.drag?'drag':'turn');setObjectAngle(s.experiment,s.selection,value);changed();}
- function toggleLight(){if(s.done)return;s.experiment.lightOn=!s.experiment.lightOn;if(s.experiment.lightOn){effect('light');if(s.task===0)narrate('turn');else if(s.task===2)narrate('first');}changed();}
+ function rotate(angle){if(s.done||s.screen!=='task'||s.selection.type==='star')return;const requested=Math.round(angle*10)/10,value=s.selection.type==='mirror'?easyMirrorAngle(s.task,s.experiment,s.selection.index,requested):requested;if(s.selection.type==='mirror'&&Math.abs(currentAngle()-value)>.05)narrate('turn');setObjectAngle(s.experiment,s.selection,value);changed();}
+ function toggleLight(){if(s.done)return;s.experiment.lightOn=!s.experiment.lightOn;if(s.experiment.lightOn){effect('light');if(s.task===2)narrate('first');}changed();}
  function point(e){const r=canvas.getBoundingClientRect();return lab3d.unproject({x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H})||{x:-1000,y:-1000};}
  function angleHandles(selection=s.selection){if(selection.type==='star'||s.done)return[];const object=objectPoint(s.experiment,selection),angle=selection.type==='mirror'?object.angle:s.experiment.sourceAngle;return rotationHandles(object,angle,selection.type==='mirror');}
  function hitAngleHandle(p){const choices=[s.selection,...selections().filter(x=>x.type==='mirror'&&!sameSelection(x,s.selection))],r=canvas.getBoundingClientRect(),screen=p=>{const q=lab3d.project(p);return{x:q.x*r.width/W,y:q.y*r.height/H};},candidates=choices.flatMap(selection=>angleHandles(selection).map(handle=>({...screen(handle),handle,selection}))),hit=nearestTouchHandle(candidates,screen(p),s.pointerKind==='touch'?28:16);return hit?{...hit.handle,selection:hit.selection}:null;}
