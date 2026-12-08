@@ -121,3 +121,9 @@ export function snapSlot(level, mirrors, selected, point, radius = 65) {
   });
   return closest;
 }
+
+// Narration belongs to the playthrough, not to a resettable arrangement.
+export function createNarrationHistory(){
+ const played=new Set();
+ return{claim(task,cue,repeat=false){const key=task+':'+cue;if(!repeat&&played.has(key))return false;played.add(key);return true;},reset(){played.clear();}};
+}

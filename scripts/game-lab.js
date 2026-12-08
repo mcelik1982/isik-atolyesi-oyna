@@ -1,4 +1,4 @@
-import {nextAfterVideo,videoAfterTask,createStoryProgress,STORY_TASK_TIMES,STORY_DURATION} from './optics.js';
+import {nextAfterVideo,videoAfterTask,createStoryProgress,createNarrationHistory,STORY_TASK_TIMES,STORY_DURATION} from './optics.js';
 import {createExperiment,traceExperiment,setObjectAngle,objectPoint,moveLabObject,mirrorOrder,easyMirrorAngle,rotationHandles,rotationFromHandle} from './overhead-lab.js';
 import {createLab3D,loadLabModels} from './lab-3d.js';
 import {needsLandscape,nearestTouchHandle,acceptsPointer,placeOverlay} from './mobile-support.js';
@@ -14,8 +14,12 @@ const EFFECTS={light:'efekt-01.m4a',select:'efekt-02.m4a',turn:'efekt-03.m4a',dr
 const mirrorSelection=index=>({type:'mirror',index});
 const sameSelection=(a,b)=>a?.type===b?.type&&a?.index===b?.index;
 
+let disposeActiveGame=null;
+
 export async function mountGame({resolveAsset,host=document.body}){
- document.getElementById('isik-oyun')?.remove();
+ disposeActiveGame?.();
+ const previous=document.getElementById('isik-oyun');
+ previous?.querySelectorAll('video,audio').forEach(media=>media.pause());previous?.remove();
  const root=document.createElement('main');root.id='isik-oyun';root.lang='tr';
  root.innerHTML=`<div class="game-frame">
   <section class="screen cover" data-screen="cover"><div class="cover-copy"><h1>Işık Atölyesi</h1><button class="center-play" data-action="start" aria-label="Videoyu başlat" disabled><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M22 12 52 32 22 52Z" fill="currentColor"/></svg></button><p data-id="loading">Hazırlanıyor…</p><p class="load-error" role="alert" hidden></p></div></section>
@@ -68,10 +72,13 @@ export async function mountGame({resolveAsset,host=document.body}){
  const abort=new AbortController(),urls=new Map(),images=new Map();
  const s={screen:'cover',task:0,video:0,mediaIndex:0,lastMedia:0,lastSample:0,pendingSeek:0,combinedIntro:false,videoReady:false,experiment:null,selection:mirrorSelection(0),drag:null,generation:0,done:false,muted:false,
   beam:0,hitSince:null,intensity:0,lastTime:0,mobileBlocked:false,resumeVideo:false,pendingNextVideo:null,pointerKind:'mouse'};
- let narrationQueue=[],narrationBusy=false,narrationEpoch=0,heard=new Set(),lastUsed=0,shortStar=false;
+ const narrationHistory=createNarrationHistory();
+ let disposed=false,effectEpoch=0;
+ let narrationQueue=[],narrationBusy=false,narrationEpoch=0,lastUsed=0,shortStar=false;
  const effectPlayers=new Map(),effectTimes=new Map();
  let frame=0,voice=null,voiceEnd=null,voiceToken=0,lab3d=null,repeatDelay=null,repeatTick=null,arrivalAnimation=null;
  const on=(target,type,fn,options={})=>target.addEventListener(type,fn,{signal:abort.signal,...options});
+ disposeActiveGame=dispose;
  const asset=name=>{if(!urls.has(name)){const request=Promise.resolve().then(()=>resolveAsset(name));urls.set(name,request);request.catch(()=>urls.delete(name));}return urls.get(name);};
  function show(name){
   s.screen=name;root.dataset.screen=name;
@@ -113,20 +120,20 @@ export async function mountGame({resolveAsset,host=document.body}){
   video.pause();enterTask(index,true);
  }
  function stopVoice(clearQueue=true){if(clearQueue){narrationQueue=[];narrationBusy=false;narrationEpoch++;}voiceToken++;if(voice){voice.pause();voice.onended=null;voice.onerror=null;voice=null;}if(voiceEnd){voiceEnd();voiceEnd=null;}}
- async function speak(name){stopVoice(false);if(s.muted||s.mobileBlocked)return;const token=voiceToken,url=await asset(name);if(token!==voiceToken||s.muted||s.mobileBlocked)return;return new Promise(resolve=>{const audio=new Audio(url);voice=audio;voiceEnd=resolve;const end=()=>{if(voice===audio){voice=null;voiceEnd=null;}resolve();};audio.onended=end;audio.onerror=end;audio.play().catch(end);});}
- function stopEffects(){for(const player of effectPlayers.values()){player.pause();player.currentTime=0;}}
+ async function speak(name){stopVoice(false);if(disposed||s.screen!=='task'||s.muted||s.mobileBlocked||document.hidden)return;const token=voiceToken,url=await asset(name);if(disposed||token!==voiceToken||s.screen!=='task'||s.muted||s.mobileBlocked||document.hidden)return;return new Promise(resolve=>{const audio=new Audio(url);voice=audio;voiceEnd=resolve;const end=()=>{if(voice===audio){voice=null;voiceEnd=null;}resolve();};audio.onended=end;audio.onerror=end;audio.play().catch(end);});}
+ function stopEffects(){effectEpoch++;for(const player of effectPlayers.values()){player.pause();player.currentTime=0;}}
  async function effect(key){
-  if(s.muted||s.mobileBlocked||document.hidden||s.screen!=='task')return;
+  if(s.muted||s.mobileBlocked||document.hidden||s.screen!=='task'||disposed)return;
   const now=performance.now(),throttle=key==='drag'?1000:key==='turn'?220:120;
   if(now-(effectTimes.get(key)||-Infinity)<throttle)return;effectTimes.set(key,now);
-  const generation=s.generation;
-  try{const url=await asset(EFFECTS[key]);if(generation!==s.generation||s.muted||s.mobileBlocked||document.hidden)return;
+  const generation=s.generation,epoch=effectEpoch;
+  try{const url=await asset(EFFECTS[key]);if(disposed||epoch!==effectEpoch||generation!==s.generation||s.screen!=='task'||s.muted||s.mobileBlocked||document.hidden)return;
    let player=effectPlayers.get(key);if(!player){player=new Audio(url);effectPlayers.set(key,player);}player.volume=key==='success'?.28:key==='light'?.16:.11;player.currentTime=0;await player.play();
   }catch(error){console.warn('Efekt oynatılamadı:',key,error);}
  }
  async function narrate(key,repeat=false){
-  const name=NARRATION[s.task][key];if(!name||s.muted||(!repeat&&heard.has(key)))return;
-  heard.add(key);narrationQueue.push(name);if(narrationBusy)return;
+  const name=NARRATION[s.task][key];if(!name||disposed||s.screen!=='task'||s.muted||!narrationHistory.claim(s.task,key,repeat))return;
+  narrationQueue.push(name);if(narrationBusy)return;
   narrationBusy=true;const epoch=narrationEpoch,generation=s.generation;
   await wait(350);
   try{while(narrationQueue.length&&epoch===narrationEpoch&&generation===s.generation&&!s.done&&!document.hidden&&!s.mobileBlocked){await speak(narrationQueue.shift());}}
@@ -164,13 +171,14 @@ export async function mountGame({resolveAsset,host=document.body}){
  }
  function enterTask(index,arrived=false){
   if(!story.canOpen(index))return;
+  const newArrival=s.screen==='video';
   const blendFromVideo=arrived&&s.screen==='video'&&!reducedMotion.matches;
   cancelArrival();
   video.pause();
   const generation=++s.generation;cancelAnimationFrame(frame);stopVoice();
   s.task=index;s.experiment=createExperiment(index);s.selection=mirrorSelection(mirrorOrder(index)[0]);
   tableScene.dataset.task=String(index+1);
-  menu.open=false;heard=new Set();lastUsed=0;shortStar=false;stopEffects();s.drag=null;s.done=false;s.beam=0;s.hitSince=null;s.intensity=0;s.lastTime=0;
+  menu.open=false;lastUsed=0;shortStar=false;stopEffects();s.drag=null;s.done=false;s.beam=0;s.hitSince=null;s.intensity=0;s.lastTime=0;
   el('status').textContent='';el('task-number').textContent=(index+1)+' / 3';
   root.querySelector('.success').hidden=true;action('reset').disabled=false;
   canvas.style.cursor='';tableScene.inert=blendFromVideo;
@@ -183,7 +191,7 @@ export async function mountGame({resolveAsset,host=document.body}){
    root.querySelector('[data-screen="video"]').hidden=true;
    tableScene.inert=false;toolbar.hidden=false;dock.hidden=false;action('player-grip').hidden=false;
    if(!s.mobileBlocked&&!document.hidden)canvas.focus({preventScroll:true});
-   effect('transition');narrate('intro');
+   if(newArrival){effect('transition');narrate('intro');}
   }
   if(blendFromVideo){
    // Blend the real final video frame directly into the already-rendered table.
@@ -293,7 +301,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  function tick(time=0){if(s.screen!=='task')return;if(!s.mobileBlocked)draw(time);else s.lastTime=0;frame=requestAnimationFrame(tick);}
  async function complete(){
   if(s.done)return;s.done=true;stopVoice();effect('success');action('light').hidden=true;menu.hidden=true;story.complete(s.task);refreshPlayer();s.drag=null;action('reset').disabled=true;dock.hidden=true;root.querySelector('.success').hidden=false;
-  el('status').textContent='Başardın! Yıldız aydınlandı.';const generation=s.generation;await wait(1200);if(generation!==s.generation)return;await speak(NARRATION[s.task].success);if(generation!==s.generation)return;await wait(700);if(generation===s.generation){if(s.mobileBlocked)s.pendingNextVideo=videoAfterTask(s.task);else playVideo(videoAfterTask(s.task));}
+  el('status').textContent='Başardın! Yıldız aydınlandı.';const generation=s.generation;await wait(1200);if(generation!==s.generation)return;if(narrationHistory.claim(s.task,'success'))await speak(NARRATION[s.task].success);if(generation!==s.generation)return;await wait(700);if(generation===s.generation){if(s.mobileBlocked)s.pendingNextVideo=videoAfterTask(s.task);else playVideo(videoAfterTask(s.task));}
  }
  on(action('start'),'click',()=>playVideo(0));on(video,'ended',updateVideoArrival);on(video,'error',()=>{if(s.screen==='video')videoFailure(video.error);});
  // Keep the single player in sync when a clip becomes ready.
@@ -324,13 +332,14 @@ export async function mountGame({resolveAsset,host=document.body}){
  on(document,'fullscreenchange',()=>{root.querySelectorAll('[data-fullscreen]').forEach(button=>{button.textContent='⛶';button.setAttribute('aria-label',document.fullscreenElement?'Tam ekrandan çık':'Tam ekran');});updateMobile();});
  for(const [key,step] of [['rotate-left',-3],['rotate-right',3]]){on(action(key),'pointerdown',e=>{if(e.button!==0||s.done)return;stopRepeat();repeatDelay=setTimeout(()=>{rotate(currentAngle()+step);repeatTick=setInterval(()=>rotate(currentAngle()+step),120);},350);});on(action(key),'pointerleave',stopRepeat);}
  on(window,'pointerup',stopRepeat);on(window,'pointercancel',stopRepeat);on(window,'blur',stopRepeat);
- on(action('continue'),'click',()=>{if(s.done)playVideo(videoAfterTask(s.task));});on(action('restart'),'click',()=>{++s.generation;cancelArrival();stopVoice();video.pause();story=createStoryProgress();show('cover');});
+ on(action('continue'),'click',()=>{if(s.done)playVideo(videoAfterTask(s.task));});on(action('restart'),'click',()=>{++s.generation;cancelArrival();stopVoice();video.pause();stopEffects();narrationHistory.reset();story=createStoryProgress();show('cover');});
  on(document,'visibilitychange',()=>{syncArrivalPlayback();if(document.hidden){stopEffects();if(s.screen==='video'&&!video.paused){video.pause();refreshPlayer();}stopVoice();}else updateVideoArrival();});
  try{
   const names=['baslangic.png','bitis.png','yildiz-parlama.png'];
   const imageLoads=names.map(async name=>{const image=new Image();image.src=await asset(name);await image.decode();images.set(name,image);});
   const [models]=await Promise.all([asset('isik-duzenegi.glb').then(loadLabModels),...imageLoads]);
 
+  if(disposed)return{dispose};
   root.querySelector('[data-screen="cover"]').style.backgroundImage=`url("${await asset('baslangic.png')}")`;root.querySelector('[data-screen="finish"]').style.backgroundImage=`url("${await asset('bitis.png')}")`;
   lab3d=createLab3D(models,{taskView:true});
   // Prepare every arrangement in the shared table camera before playback.
@@ -338,8 +347,10 @@ export async function mountGame({resolveAsset,host=document.body}){
    const experiment=createExperiment(index);
    lab3d.render(experiment,0);
    await new Promise(resolve=>requestAnimationFrame(resolve));
+   if(disposed)return{dispose};
   }
   action('start').disabled=false;el('loading').hidden=true;show('cover');
- }catch(error){console.error(error);const message=root.querySelector('.load-error');message.hidden=false;message.textContent='Görseller veya 3B düzenek yüklenemedi: '+error.message;}
- return{dispose(){++s.generation;cancelArrival();abort.abort();clearTimeout(playerTimer);stopRepeat();stopVoice();stopEffects();video.pause();cancelAnimationFrame(frame);lab3d?.dispose();root.remove();}};
+ }catch(error){if(disposed)return{dispose};console.error(error);const message=root.querySelector('.load-error');message.hidden=false;message.textContent='Görseller veya 3B düzenek yüklenemedi: '+error.message;}
+ function dispose(){if(disposed)return;disposed=true;++s.generation;cancelArrival();abort.abort();clearTimeout(playerTimer);stopRepeat();stopVoice();stopEffects();video.pause();video.removeAttribute('src');video.load();cancelAnimationFrame(frame);lab3d?.dispose();root.remove();if(disposeActiveGame===dispose)disposeActiveGame=null;}
+ return{dispose};
 }
