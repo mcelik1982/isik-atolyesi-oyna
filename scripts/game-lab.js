@@ -22,6 +22,8 @@ export async function mountGame({resolveAsset,host=document.body}){
  previous?.querySelectorAll('video,audio').forEach(media=>media.pause());previous?.remove();
  const root=document.createElement('main');root.id='isik-oyun';root.lang='tr';
  root.innerHTML=`<div class="game-frame">
+  <button class="screen-toggle" data-fullscreen aria-label="Tam ekran" title="Tam ekran" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button>
+  <div class="fullscreen-note" role="status" hidden><p>Bu tarayıcıda tam ekran açılamıyor. Oyun mevcut ekran alanında oynanmaya devam eder.</p><button data-action="dismiss-fullscreen">Tamam</button></div>
   <section class="screen cover" data-screen="cover"><div class="cover-copy"><h1>Işık Atölyesi</h1><button class="center-play" data-action="start" aria-label="Videoyu başlat" disabled><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M22 12 52 32 22 52Z" fill="currentColor"/></svg></button><p data-id="loading">Hazırlanıyor…</p><p class="load-error" role="alert" hidden></p></div></section>
   <section class="screen cinema" data-screen="video" hidden><video playsinline preload="metadata" aria-label="Hakan ve Bilge deney videosu"></video><div class="gate" hidden><div><h2 data-id="gate-title"></h2><p data-id="gate-text"></p><button data-action="resume">Devam et</button></div></div></section>
   <section class="screen table-scene" data-screen="task" hidden>
@@ -30,7 +32,7 @@ export async function mountGame({resolveAsset,host=document.body}){
    <div class="task-toolbar">
     <div class="workshop-brand"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 32 36" width="30" height="34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M11 3h10v3l-2 2v9l9 13q2 3-2 3H6q-4 0-2-3l9-13V8l-2-2Z"/><path fill="currentColor" fill-opacity=".35" d="m8 25 5-2 5 2 5-1 5 7H4Z"/><circle cx="16" cy="20" r="1"/><circle cx="19" cy="28" r="1"/></svg></span><div><strong>Işık Atölyesi</strong><span>Deney Alanı · Aynalarla Yıldız</span></div></div>
     <span class="task-counter" data-id="task-number" aria-label="Görev ilerlemesi"></span>
-    <div class="toolbar-actions"><button data-action="listen">Dinle</button><button data-action="reset">Başlangıç düzeni</button><button data-action="sound-task">Sesi kapat</button><button data-fullscreen>Tam ekran</button></div>
+    <div class="toolbar-actions"><button data-action="listen">Dinle</button><button data-action="reset">Başlangıç düzeni</button><button data-action="sound-task">Sesi kapat</button></div>
    </div>
    <div class="lab-controls">
     <div class="control-panel">
@@ -56,7 +58,7 @@ export async function mountGame({resolveAsset,host=document.body}){
    <button data-action="forward" aria-label="10 saniye ileri">↷<small>10</small></button>
    <span class="story-time" data-id="story-time">0:00 / 0:40</span>
    <div class="story-timeline"><input data-id="seek" type="range" min="0" max="40" step="0.05" value="0" aria-label="Video zaman çizelgesi"><div class="story-markers" aria-label="Deneyler">${STORY_TASK_TIMES.map((time,index)=>`<button data-task-marker="${index}" style="left:${time/STORY_DURATION*100}%" aria-label="${index+1}. deney, ${index+1} ayna. Kilitli: önce videoyu izle" title="Önce videoyu izle" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6.2 6.8 1-4.9 4.8 1.2 6.8-6.1-3.2-6.1 3.2 1.2-6.8L2.2 9.2l6.8-1Z" fill="currentColor"/></svg></button>`).join('')}</div></div>
-   <button data-action="sound-video" aria-label="Sesi kapat">♫</button><button data-fullscreen aria-label="Tam ekran">⛶</button>
+   <button data-action="sound-video" aria-label="Sesi kapat">♫</button>
    <span data-id="video-label" class="sr-only"></span>
   </div><button class="player-grip" data-action="player-grip" aria-label="Oynatıcıyı göster" hidden>⌃</button>
  </div><section class="rotate-notice" role="dialog" aria-modal="true" aria-labelledby="rotate-title" hidden><div class="rotate-phone" aria-hidden="true"><span>↻</span></div><h2 id="rotate-title">Ekranı yan çevir</h2><p>Deney masası daha rahat görünsün diye<br>telefonunu veya tabletini yatay tut.</p><p class="rotate-progress">Oyunun kaldığı yer korunuyor.</p></section>`;
@@ -103,9 +105,14 @@ export async function mountGame({resolveAsset,host=document.body}){
   action('pause').disabled=!inVideo;action('pause').textContent=inVideo&&!video.paused?'Ⅱ':'▶';action('pause').setAttribute('aria-label',inVideo?(video.paused?'Videoyu sürdür':'Duraklat'):'Önce deneyi tamamla');
   taskMarkers.forEach((button,index)=>{const open=story.canOpen(index),done=story.completed[index];button.disabled=!open;button.classList.toggle('is-complete',done);button.classList.toggle('is-current',s.screen==='task'&&s.task===index);button.setAttribute('aria-label',`${index+1}. deney, ${index+1} ayna. ${done?'Tamamlandı':open?'Etkinliği aç':'Kilitli: önce videoyu izle'}`);button.title=done?'Tamamlanan deneyi yeniden aç':open?'Deneyi aç':'Önce videoyu izle';});
  }
+ function updatePlayerGrip(){
+  if(!el('player').hidden){const frameBox=root.querySelector('.game-frame').getBoundingClientRect(),bar=el('player').getBoundingClientRect();root.style.setProperty('--player-grip-bottom',(frameBox.bottom-bar.top)+'px');}
+ }
  function showPlayer(){
+  menu.open=false;
   clearTimeout(playerTimer);
   const visible=s.screen!=='cover'&&s.screen!=='finish';el('player').hidden=!visible;action('player-grip').hidden=!visible;action('player-grip').setAttribute('aria-label','Oynatıcıyı gizle');
+  updatePlayerGrip();
   if(visible&&s.screen==='video'&&!video.paused)playerTimer=setTimeout(()=>{if(s.screen==='video'&&!video.paused){el('player').hidden=true;action('player-grip').setAttribute('aria-label','Oynatıcıyı göster');}},2600);
  }
  async function seekStory(requested){
@@ -269,7 +276,7 @@ export async function mountGame({resolveAsset,host=document.body}){
   const objects=lab3d.objectBounds().map(o=>({...o,left:o.left*sx,right:o.right*sx,top:o.top*sy,bottom:o.bottom*sy}));
   const controls=menu.querySelector('.experiment-settings');
   const obstacles=[...objects];
-  for(const element of [menu,...(menu.open?[controls]:[]),el('player'),action('player-grip')])if(!element.hidden){const b=element.getBoundingClientRect();obstacles.push({left:b.left-r.left,right:b.right-r.left,top:b.top-r.top,bottom:b.bottom-r.top});}
+  for(const element of [menu,...(menu.open?[controls]:[]),el('player'),action('player-grip'),root.querySelector('.screen-toggle')])if(!element.hidden){const b=element.getBoundingClientRect();obstacles.push({left:b.left-r.left,right:b.right-r.left,top:b.top-r.top,bottom:b.bottom-r.top});}
   const b=light.getBoundingClientRect();
   const position=placeOverlay(objects.find(o=>o.type==='source'),{width:b.width,height:b.height},obstacles,{width:r.width,height:r.height});
   if(!position){light.hidden=true;return;}
@@ -319,6 +326,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  on(action('backward'),'click',()=>seekStory(storyTime()-10));on(action('forward'),'click',()=>seekStory(storyTime()+10));
  on(el('seek'),'input',()=>seekStory(Number(el('seek').value)));
  taskMarkers.forEach((button,index)=>on(button,'click',()=>openTask(index)));
+ on(menu,'toggle',()=>{if(menu.open){clearTimeout(playerTimer);el('player').hidden=true;action('player-grip').hidden=true;action('player-grip').setAttribute('aria-label','Oynatıcıyı göster');}else if((s.screen==='task'||s.screen==='video')&&!arrivalAnimation){action('player-grip').hidden=false;}});
  on(action('player-grip'),'click',()=>{if(el('player').hidden)showPlayer();else{clearTimeout(playerTimer);el('player').hidden=true;action('player-grip').setAttribute('aria-label','Oynatıcıyı göster');}});on(root,'pointermove',()=>{if(s.screen==='video')showPlayer();});on(root,'focusin',()=>{if(s.screen==='video')showPlayer();});
  on(action('resume'),'click',async()=>{if(action('resume').dataset.retry==='true')return playVideo(s.video);try{await video.play();root.querySelector('.gate').hidden=true;}catch(error){videoFailure(error);}});
  ['sound-video','sound-task'].forEach(name=>on(action(name),'click',mute));on(action('listen'),'click',()=>{if(!s.done){stopVoice();narrate('intro',true);};});on(action('reset'),'click',()=>{if(!s.done)enterTask(s.task);});
@@ -326,15 +334,25 @@ export async function mountGame({resolveAsset,host=document.body}){
  function stopRepeat(){rotationSound.stop();clearTimeout(repeatDelay);clearInterval(repeatTick);repeatDelay=repeatTick=null;}
  function updateMobile(){
   const blocked=needsLandscape(innerWidth,innerHeight),was=s.mobileBlocked;s.mobileBlocked=blocked;
-  syncArrivalPlayback();
+  syncArrivalPlayback();updatePlayerGrip();
   root.querySelector('.rotate-notice').hidden=!blocked;root.querySelector('.game-frame').inert=blocked;
   if(blocked&&!was){stopEffects();stopRepeat();cancelDrag();s.hitSince=null;stopVoice();if(s.screen==='video'&&!video.paused){s.resumeVideo=true;video.pause();refreshPlayer();}}
   if(!blocked&&was){s.lastTime=0;s.hitSince=null;updateVideoArrival();if(s.pendingNextVideo!==null){const next=s.pendingNextVideo;s.pendingNextVideo=null;s.resumeVideo=false;playVideo(next);}else if(s.resumeVideo&&s.screen==='video'){s.resumeVideo=false;video.play().then(refreshPlayer).catch(videoFailure);}}
  }
  on(window,'resize',updateMobile);on(window,'orientationchange',updateMobile);updateMobile();
  const viewport=document.querySelector('meta[name="viewport"]');if(viewport&&!viewport.content.includes('viewport-fit'))viewport.content+=', viewport-fit=cover';
- root.querySelectorAll('[data-fullscreen]').forEach(button=>{button.hidden=!root.requestFullscreen;on(button,'click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen();}catch(error){el('status').textContent='Tam ekran bu tarayıcıda kullanılamıyor.';}});});
- on(document,'fullscreenchange',()=>{root.querySelectorAll('[data-fullscreen]').forEach(button=>{button.textContent='⛶';button.setAttribute('aria-label',document.fullscreenElement?'Tam ekrandan çık':'Tam ekran');});updateMobile();});
+ const fullscreenButton=root.querySelector('[data-fullscreen]'),fullscreenNote=root.querySelector('.fullscreen-note');
+ function explainFullscreen(){menu.open=false;el('player').hidden=true;fullscreenNote.hidden=false;action('dismiss-fullscreen').focus();}
+ const fullscreenElement=()=>document.fullscreenElement||document.webkitFullscreenElement;
+ function updateFullscreen(){const active=!!fullscreenElement();fullscreenButton.setAttribute('aria-label',active?'Tam ekrandan çık':'Tam ekran');fullscreenButton.title=active?'Tam ekrandan çık':'Tam ekran';fullscreenButton.setAttribute('aria-pressed',String(active));updateMobile();}
+ on(fullscreenButton,'click',async()=>{
+  const active=fullscreenElement(),request=root.requestFullscreen||root.webkitRequestFullscreen,exit=document.exitFullscreen||document.webkitExitFullscreen;
+  if((active&&!exit)||(!active&&!request)){explainFullscreen();return;}
+  try{fullscreenNote.hidden=true;if(active)await exit.call(document);else await request.call(root);updateFullscreen();}
+  catch(error){explainFullscreen();}
+ });
+ on(action('dismiss-fullscreen'),'click',()=>{fullscreenNote.hidden=true;fullscreenButton.focus();});
+ on(document,'fullscreenchange',updateFullscreen);on(document,'webkitfullscreenchange',updateFullscreen);
  for(const [key,step] of [['rotate-left',-3],['rotate-right',3]]){on(action(key),'pointerdown',e=>{if(e.button!==0||s.done)return;stopRepeat();repeatDelay=setTimeout(()=>{rotate(currentAngle()+step);repeatTick=setInterval(()=>rotate(currentAngle()+step),120);},350);});on(action(key),'pointerleave',stopRepeat);}
  on(window,'keyup',stopRepeat);on(el('angle'),'change',()=>rotationSound.stop());
  on(window,'pointerup',stopRepeat);on(window,'pointercancel',stopRepeat);on(window,'blur',stopRepeat);

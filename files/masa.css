@@ -288,3 +288,19 @@
 
 #isik-oyun .experiment-menu>summary{background:linear-gradient(145deg,#ffd08c,#ffb353 60%,#ff9b32);border-color:#ef972d;color:#3e2b15}
 #isik-oyun .experiment-menu>summary:hover{background:linear-gradient(145deg,#ffd797,#ffbd65 60%,#ffa544)}
+
+/* Fullscreen stays reachable even when the transport strip is closed. */
+#isik-oyun .screen-toggle{position:absolute;z-index:20;top:2%;right:2%;display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;border:1px solid #ef972d;border-radius:12px;background:linear-gradient(145deg,#ffd08c,#ffb353 60%,#ff9b32);color:#3e2b15;box-shadow:0 2px 8px #0002}
+#isik-oyun[data-screen=task] .screen-toggle{right:calc(2% + 52px)}
+#isik-oyun .screen-toggle svg{pointer-events:none}
+#isik-oyun .fullscreen-note{position:absolute;z-index:25;top:65px;right:2%;max-width:min(340px,94cqw);padding:12px;border:1px solid #e6d9c6;border-radius:12px;background:#fffaf2;color:#34434d;box-shadow:0 3px 12px #0003;font-size:14px}
+#isik-oyun .fullscreen-note p{margin:0 0 10px;line-height:1.4}
+#isik-oyun .fullscreen-note button{min-height:44px;background:#ffb353}
+@media(pointer:coarse),(max-width:1024px){
+ #isik-oyun .screen-toggle{top:max(8px,1.5%);right:max(8px,1.5%)}
+ #isik-oyun[data-screen=task] .screen-toggle{right:calc(max(8px,1.5%) + 52px)}
+ #isik-oyun .experiment-settings .toolbar-actions{flex-wrap:wrap;justify-content:flex-start;gap:8px}
+ #isik-oyun .story-timeline{min-width:0;flex:1}
+}
+
+#isik-oyun .story-player:not([hidden])+.player-grip{bottom:var(--player-grip-bottom,72px)}
