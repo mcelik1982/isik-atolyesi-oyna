@@ -262,7 +262,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  function positionObjectControls(){
   const light=action('light');
   const blocked=s.done||tableScene.inert||!!arrivalAnimation||s.mobileBlocked;
-  menu.hidden=blocked||!!s.drag;
+  menu.hidden=false;
   light.hidden=blocked||s.drag?.selection.type==='source';
   if(light.hidden)return;
   const r=canvas.getBoundingClientRect(),sx=r.width/W,sy=r.height/H;
@@ -305,7 +305,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  }
  function tick(time=0){if(s.screen!=='task')return;if(!s.mobileBlocked)draw(time);else s.lastTime=0;frame=requestAnimationFrame(tick);}
  async function complete(){
-  if(s.done)return;s.done=true;stopVoice();rotationSound.stop();effect('success');action('light').hidden=true;menu.hidden=true;story.complete(s.task);refreshPlayer();s.drag=null;action('reset').disabled=true;dock.hidden=true;root.querySelector('.success').hidden=false;
+  if(s.done)return;s.done=true;stopVoice();rotationSound.stop();effect('success');action('light').hidden=true;story.complete(s.task);refreshPlayer();s.drag=null;action('reset').disabled=true;dock.hidden=true;root.querySelector('.success').hidden=false;
   el('status').textContent='Başardın! Yıldız aydınlandı.';const generation=s.generation;await wait(1200);if(generation!==s.generation)return;if(narrationHistory.claim(s.task,'success'))await speak(NARRATION[s.task].success);if(generation!==s.generation)return;await wait(700);if(generation===s.generation){if(s.mobileBlocked)s.pendingNextVideo=videoAfterTask(s.task);else playVideo(videoAfterTask(s.task));}
  }
  on(action('start'),'click',()=>playVideo(0));on(video,'ended',updateVideoArrival);on(video,'error',()=>{if(s.screen==='video')videoFailure(video.error);});
