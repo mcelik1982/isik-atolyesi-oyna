@@ -23,7 +23,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  const root=document.createElement('main');root.id='isik-oyun';root.lang='tr';
  root.innerHTML=`<div class="game-frame">
   <button class="screen-toggle" data-fullscreen aria-label="Tam ekran" title="Tam ekran" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button>
-  <div class="fullscreen-note" role="status" hidden><p>Bu tarayıcıda tam ekran açılamıyor. Oyun mevcut ekran alanında oynanmaya devam eder.</p><button data-action="dismiss-fullscreen">Tamam</button></div>
+  <div class="fullscreen-note" role="dialog" aria-modal="true" aria-labelledby="fullscreen-title" hidden><h2 id="fullscreen-title" data-id="fullscreen-title">Tam ekran kullanımı</h2><p data-id="fullscreen-text"></p><ol data-id="fullscreen-steps" hidden><li>Safari’de <strong>Paylaş</strong> düğmesine dokun.</li><li><strong>Ana Ekran’a Ekle</strong> seçeneğini seç. Web uygulaması olarak aç seçeneği görünüyorsa açık bırak.</li><li>Oyunu ana ekranındaki <strong>Işık Atölyesi</strong> simgesinden aç ve telefonu yatay çevir.</li></ol><button data-action="dismiss-fullscreen">Oyuna dön</button></div>
   <section class="screen cover" data-screen="cover"><div class="cover-copy"><h1>Işık Atölyesi</h1><button class="center-play" data-action="start" aria-label="Videoyu başlat" disabled><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M22 12 52 32 22 52Z" fill="currentColor"/></svg></button><p data-id="loading">Hazırlanıyor…</p><p class="load-error" role="alert" hidden></p></div></section>
   <section class="screen cinema" data-screen="video" hidden><video playsinline preload="metadata" aria-label="Hakan ve Bilge deney videosu"></video><div class="gate" hidden><div><h2 data-id="gate-title"></h2><p data-id="gate-text"></p><button data-action="resume">Devam et</button></div></div></section>
   <section class="screen table-scene" data-screen="task" hidden>
@@ -109,6 +109,7 @@ export async function mountGame({resolveAsset,host=document.body}){
   if(!el('player').hidden){const frameBox=root.querySelector('.game-frame').getBoundingClientRect(),bar=el('player').getBoundingClientRect();root.style.setProperty('--player-grip-bottom',(frameBox.bottom-bar.top)+'px');}
  }
  function showPlayer(){
+  if(!root.querySelector('.fullscreen-note').hidden){el('player').hidden=true;action('player-grip').hidden=true;return;}
   menu.open=false;
   clearTimeout(playerTimer);
   const visible=s.screen!=='cover'&&s.screen!=='finish';el('player').hidden=!visible;action('player-grip').hidden=!visible;action('player-grip').setAttribute('aria-label','Oynatıcıyı gizle');
@@ -341,18 +342,42 @@ export async function mountGame({resolveAsset,host=document.body}){
  }
  on(window,'resize',updateMobile);on(window,'orientationchange',updateMobile);updateMobile();
  const viewport=document.querySelector('meta[name="viewport"]');if(viewport&&!viewport.content.includes('viewport-fit'))viewport.content+=', viewport-fit=cover';
+ // Include these in Construct exports as well as the standalone HTML page.
+ for(const [name,content] of Object.entries({'apple-mobile-web-app-capable':'yes','apple-mobile-web-app-title':'Işık Atölyesi','apple-mobile-web-app-status-bar-style':'black-translucent','mobile-web-app-capable':'yes'})){
+  if(!document.querySelector(`meta[name="${name}"]`)){const tag=document.createElement('meta');tag.name=name;tag.content=content;document.head.append(tag);}
+ }
  const fullscreenButton=root.querySelector('[data-fullscreen]'),fullscreenNote=root.querySelector('.fullscreen-note');
- function explainFullscreen(){menu.open=false;el('player').hidden=true;fullscreenNote.hidden=false;action('dismiss-fullscreen').focus();}
+ const standalone=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches;
+ const appleTouch=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ let fullscreenHelpResume=false,fullscreenHelpGeneration=0;
+ function explainFullscreen(){
+  if(s.screen==='video'&&!video.paused){fullscreenHelpResume=true;fullscreenHelpGeneration=s.generation;video.pause();refreshPlayer();}
+  menu.open=false;el('player').hidden=true;
+  el('fullscreen-title').textContent=appleTouch?'iPhone ve iPad’de tam ekran':'Tam ekran kullanımı';
+  el('fullscreen-text').textContent=appleTouch?'Oyunu Safari çubukları olmadan kullanmak için ana ekranına ekle. Bu işlem ücretsizdir.':'Bu tarayıcı tam ekrana geçişe izin vermedi. Oyunu mevcut ekran alanında kullanabilirsin.';
+  el('fullscreen-steps').hidden=!appleTouch;
+  fullscreenNote.hidden=false;for(const child of root.querySelector('.game-frame').children)if(child!==fullscreenNote)child.inert=true;action('player-grip').hidden=true;action('dismiss-fullscreen').focus();
+ }
  const fullscreenElement=()=>document.fullscreenElement||document.webkitFullscreenElement;
- function updateFullscreen(){const active=!!fullscreenElement();fullscreenButton.setAttribute('aria-label',active?'Tam ekrandan çık':'Tam ekran');fullscreenButton.title=active?'Tam ekrandan çık':'Tam ekran';fullscreenButton.setAttribute('aria-pressed',String(active));updateMobile();}
+ function updateFullscreen(){
+  const native=!!fullscreenElement(),installed=standalone(),active=native||installed;
+  const label=installed&&!native?'Tam ekran açık':active?'Tam ekrandan çık':'Tam ekran';
+  fullscreenButton.disabled=installed&&!native;fullscreenButton.setAttribute('aria-label',label);fullscreenButton.title=label;fullscreenButton.setAttribute('aria-pressed',String(active));updateMobile();
+ }
  on(fullscreenButton,'click',async()=>{
+  if(standalone()&&!fullscreenElement()){updateFullscreen();return;}
   const active=fullscreenElement(),request=root.requestFullscreen||root.webkitRequestFullscreen,exit=document.exitFullscreen||document.webkitExitFullscreen;
   if((active&&!exit)||(!active&&!request)){explainFullscreen();return;}
   try{fullscreenNote.hidden=true;if(active)await exit.call(document);else await request.call(root);updateFullscreen();}
   catch(error){explainFullscreen();}
  });
- on(action('dismiss-fullscreen'),'click',()=>{fullscreenNote.hidden=true;fullscreenButton.focus();});
- on(document,'fullscreenchange',updateFullscreen);on(document,'webkitfullscreenchange',updateFullscreen);
+ on(action('dismiss-fullscreen'),'click',()=>{
+  fullscreenNote.hidden=true;for(const child of root.querySelector('.game-frame').children)if(child!==fullscreenNote)child.inert=false;if(arrivalAnimation)tableScene.inert=true;action('player-grip').hidden=!(s.screen==='video'||s.screen==='task');fullscreenButton.focus();
+  const resume=fullscreenHelpResume&&fullscreenHelpGeneration===s.generation&&s.screen==='video'&&!s.mobileBlocked&&!document.hidden;fullscreenHelpResume=false;
+  if(resume)video.play().then(()=>{refreshPlayer();showPlayer();}).catch(videoFailure);
+ });
+ on(fullscreenNote,'keydown',e=>{if(e.key==='Escape'){e.preventDefault();action('dismiss-fullscreen').click();}else if(e.key==='Tab'){e.preventDefault();action('dismiss-fullscreen').focus();}});
+ on(document,'fullscreenchange',updateFullscreen);on(document,'webkitfullscreenchange',updateFullscreen);updateFullscreen();
  for(const [key,step] of [['rotate-left',-3],['rotate-right',3]]){on(action(key),'pointerdown',e=>{if(e.button!==0||s.done)return;stopRepeat();repeatDelay=setTimeout(()=>{rotate(currentAngle()+step);repeatTick=setInterval(()=>rotate(currentAngle()+step),120);},350);});on(action(key),'pointerleave',stopRepeat);}
  on(window,'keyup',stopRepeat);on(el('angle'),'change',()=>rotationSound.stop());
  on(window,'pointerup',stopRepeat);on(window,'pointercancel',stopRepeat);on(window,'blur',stopRepeat);
