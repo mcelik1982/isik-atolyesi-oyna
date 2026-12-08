@@ -1,21 +1,20 @@
-import {nextAfterVideo,videoAfterTask} from './optics.js';
+import {nextAfterVideo,videoAfterTask,createStoryProgress,STORY_TASK_TIMES,STORY_DURATION} from './optics.js';
 import {createExperiment,traceExperiment,setObjectAngle,objectPoint,moveLabObject,mirrorOrder,easyMirrorAngle,rotationHandles,rotationFromHandle} from './overhead-lab.js';
 import {createLab3D,loadLabModels} from './lab-3d.js';
 import {needsLandscape,nearestTouchHandle,acceptsPointer} from './mobile-support.js';
 const W=1000,H=562.5,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const ARRIVAL_MS=1900;
-const ease=value=>{const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);};
 const INTRO_SECOND_PART=8;
 const VIDEO_NAMES=['Deneye başlıyoruz','Işığın yönünü değiştir','Yeni bir ışık yolu','Işık atölyesi','Birlikte başardık'];
 const mirrorSelection=index=>({type:'mirror',index});
+const TASK_BACKGROUNDS=['video2-bos-duzenek.png','video3-bos-duzenek.png','video4-bos-duzenek.png'];
 const sameSelection=(a,b)=>a?.type===b?.type&&a?.index===b?.index;
 
 export async function mountGame({resolveAsset,host=document.body}){
  document.getElementById('isik-oyun')?.remove();
  const root=document.createElement('main');root.id='isik-oyun';root.lang='tr';
  root.innerHTML=`<div class="game-frame">
-  <section class="screen cover" data-screen="cover"><div class="cover-copy"><p>HAKAN VE BİLGE İLE</p><h1>Işık Atölyesi</h1><button data-action="start" disabled>Hazırlanıyor…</button><p class="load-error" role="alert" hidden></p></div></section>
-  <section class="screen cinema" data-screen="video" hidden><video playsinline preload="metadata" aria-label="Hakan ve Bilge deney videosu"></video><div class="video-hud"><span data-id="video-label"></span><button data-action="pause">Duraklat</button><button data-action="replay">Tekrar izle</button><button data-action="sound-video">Sesi kapat</button><button data-fullscreen>Tam ekran</button></div><div class="gate" hidden><div><h2 data-id="gate-title"></h2><p data-id="gate-text"></p><button data-action="resume">Devam et</button></div></div></section>
+  <section class="screen cover" data-screen="cover"><div class="cover-copy"><h1>Işık Atölyesi</h1><button class="center-play" data-action="start" aria-label="Videoyu başlat" disabled><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M22 12 52 32 22 52Z" fill="currentColor"/></svg></button><p data-id="loading">Hazırlanıyor…</p><p class="load-error" role="alert" hidden></p></div></section>
+  <section class="screen cinema" data-screen="video" hidden><video playsinline preload="metadata" aria-label="Hakan ve Bilge deney videosu"></video><div class="gate" hidden><div><h2 data-id="gate-title"></h2><p data-id="gate-text"></p><button data-action="resume">Devam et</button></div></div></section>
   <section class="screen table-scene" data-screen="task" hidden>
    <canvas width="2000" height="1125" tabindex="0" aria-label="Deney masası. Aynaları, ışık kaynağını ve yıldızı sürükleyebilirsin. Aynanın üzerinde sağa veya sola sürükleyerek kolayca çevirebilirsin."></canvas>
    <div class="task-toolbar">
@@ -39,85 +38,102 @@ export async function mountGame({resolveAsset,host=document.body}){
    <div class="success" hidden><p>Yıldız aydınlandı!</p><button data-action="continue">Devam et</button></div>
   </section>
   <section class="screen cover finish" data-screen="finish" hidden><div class="cover-copy"><h1>Birlikte başardık!</h1><button data-action="restart">Yeniden oyna</button></div></section>
+  <div class="story-player" aria-label="Video oynatıcı" data-id="player" hidden>
+   <button data-action="backward" aria-label="10 saniye geri">↶<small>10</small></button>
+   <button data-action="pause" aria-label="Duraklat">Ⅱ</button>
+   <button data-action="forward" aria-label="10 saniye ileri">↷<small>10</small></button>
+   <span class="story-time" data-id="story-time">0:00 / 0:40</span>
+   <div class="story-timeline"><input data-id="seek" type="range" min="0" max="40" step="0.05" value="0" aria-label="Video zaman çizelgesi"><div class="story-markers" aria-label="Deneyler">${STORY_TASK_TIMES.map((time,index)=>`<button data-task-marker="${index}" style="left:${time/STORY_DURATION*100}%" aria-label="${index+1}. deney, ${index+1} ayna. Kilitli: önce videoyu izle" title="Önce videoyu izle" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6.2 6.8 1-4.9 4.8 1.2 6.8-6.1-3.2-6.1 3.2 1.2-6.8L2.2 9.2l6.8-1Z" fill="currentColor"/></svg></button>`).join('')}</div></div>
+   <button data-action="sound-video" aria-label="Sesi kapat">♫</button><button data-fullscreen aria-label="Tam ekran">⛶</button>
+   <span data-id="video-label" class="sr-only"></span>
+  </div><button class="player-grip" data-action="player-grip" aria-label="Oynatıcıyı göster" hidden>⌃</button>
  </div><section class="rotate-notice" role="dialog" aria-modal="true" aria-labelledby="rotate-title" hidden><div class="rotate-phone" aria-hidden="true"><span>↻</span></div><h2 id="rotate-title">Ekranı yan çevir</h2><p>Deney masası daha rahat görünsün diye<br>telefonunu veya tabletini yatay tut.</p><p class="rotate-progress">Oyunun kaldığı yer korunuyor.</p></section>`;
  host.append(root);
  const el=id=>root.querySelector(`[data-id="${id}"]`),action=name=>root.querySelector(`[data-action="${name}"]`);
  const video=root.querySelector('video'),canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d');
  const tableScene=root.querySelector('.table-scene'),toolbar=root.querySelector('.task-toolbar');
  const dock=root.querySelector('.lab-controls');
- const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+ let story=createStoryProgress(),playerTimer=null;
+ const taskMarkers=[...root.querySelectorAll('[data-task-marker]')];
  const abort=new AbortController(),urls=new Map(),images=new Map();
- const s={screen:'cover',task:0,video:0,combinedIntro:false,videoReady:false,experiment:null,selection:mirrorSelection(0),drag:null,generation:0,done:false,muted:false,
+ const s={screen:'cover',task:0,video:0,mediaIndex:0,lastMedia:0,lastSample:0,pendingSeek:0,combinedIntro:false,videoReady:false,experiment:null,selection:mirrorSelection(0),drag:null,generation:0,done:false,muted:false,
   beam:0,hitSince:null,intensity:0,lastTime:0,mobileBlocked:false,resumeVideo:false,pendingNextVideo:null,pointerKind:'mouse'};
  let frame=0,voice=null,voiceEnd=null,voiceToken=0,lab3d=null,repeatDelay=null,repeatTick=null;
  const on=(target,type,fn,options={})=>target.addEventListener(type,fn,{signal:abort.signal,...options});
  const asset=name=>{if(!urls.has(name)){const request=Promise.resolve().then(()=>resolveAsset(name));urls.set(name,request);request.catch(()=>urls.delete(name));}return urls.get(name);};
- function show(name){s.screen=name;root.dataset.screen=name;root.querySelectorAll('[data-screen]').forEach(section=>section.hidden=section.dataset.screen!==name);}
+ function show(name){
+  s.screen=name;root.dataset.screen=name;
+  root.querySelectorAll('[data-screen]').forEach(section=>section.hidden=section.dataset.screen!==name);
+  // A single video surface remains behind every experiment.
+  if(name==='task')root.querySelector('[data-screen="video"]').hidden=false;
+  showPlayer();refreshPlayer();
+ }
+ function formatTime(seconds){const value=Math.max(0,Math.floor(seconds));return Math.floor(value/60)+':'+String(value%60).padStart(2,'0');}
+ function storyTime(){if(s.screen==='video'&&!s.videoReady)return s.mediaIndex*8+s.pendingSeek;return s.screen==='task'?STORY_TASK_TIMES[s.task]:s.screen==='finish'?STORY_DURATION:Math.min(STORY_DURATION,s.combinedIntro?Math.min(16,video.currentTime):s.mediaIndex*8+Math.min(8,video.currentTime));}
+ function localTime(seconds){return s.combinedIntro?seconds:seconds-s.mediaIndex*8;}
+ function refreshPlayer(){
+  const time=storyTime(),inVideo=s.screen==='video';
+  el('story-time').textContent=formatTime(time)+' / '+formatTime(STORY_DURATION);
+  el('seek').value=String(time);el('seek').style.setProperty('--story-progress',time/STORY_DURATION*100+'%');
+  el('seek').setAttribute('aria-valuetext',formatTime(time)+'. İzlenen bölüm: '+formatTime(story.limit));
+  action('backward').disabled=time<=.1;action('forward').disabled=time+10>story.limit+.05;
+  action('pause').disabled=!inVideo;action('pause').textContent=inVideo&&!video.paused?'Ⅱ':'▶';action('pause').setAttribute('aria-label',inVideo?(video.paused?'Videoyu sürdür':'Duraklat'):'Önce deneyi tamamla');
+  taskMarkers.forEach((button,index)=>{const open=story.canOpen(index),done=story.completed[index];button.disabled=!open;button.classList.toggle('is-complete',done);button.classList.toggle('is-current',s.screen==='task'&&s.task===index);button.setAttribute('aria-label',`${index+1}. deney, ${index+1} ayna. ${done?'Tamamlandı':open?'Etkinliği aç':'Kilitli: önce videoyu izle'}`);button.title=done?'Tamamlanan deneyi yeniden aç':open?'Deneyi aç':'Önce videoyu izle';});
+ }
+ function showPlayer(){
+  clearTimeout(playerTimer);
+  const visible=s.screen!=='cover'&&s.screen!=='finish';el('player').hidden=!visible;action('player-grip').hidden=!visible;action('player-grip').setAttribute('aria-label','Oynatıcıyı gizle');
+  if(visible&&s.screen==='video'&&!video.paused)playerTimer=setTimeout(()=>{if(s.screen==='video'&&!video.paused){el('player').hidden=true;action('player-grip').setAttribute('aria-label','Oynatıcıyı göster');}},2600);
+ }
+ async function seekStory(requested){
+  const seconds=story.seek(requested);
+  if(seconds<requested-.1){el('status').textContent='İlerlemek için önce videoyu izle ve yıldızlı deneyi tamamla.';}
+  if(s.screen==='task'&&seconds<requested-.1&&Math.abs(seconds-STORY_TASK_TIMES[s.task])<.06){refreshPlayer();return;}
+  const marker=STORY_TASK_TIMES.findIndex(time=>Math.abs(time-seconds)<.06);
+  if(marker>=0&&story.canOpen(marker)){return openTask(marker);}
+  const index=seconds<16?0:Math.min(4,Math.floor(seconds/8)),offset=index===0?seconds:seconds-index*8;
+  if(s.screen==='video'&&s.mediaIndex===index&&video.readyState>=1){
+   video.currentTime=offset;s.lastMedia=offset;s.lastSample=performance.now();refreshPlayer();return;
+  }
+  await playVideo(index,offset);
+ }
+ async function openTask(index){
+  if(!story.canOpen(index))return;
+  video.pause();enterTask(index,true);
+ }
  function stopVoice(){voiceToken++;if(voice){voice.pause();voice.onended=null;voice.onerror=null;voice=null;}if(voiceEnd){voiceEnd();voiceEnd=null;}}
  async function speak(name){stopVoice();if(s.muted||s.mobileBlocked)return;const token=voiceToken,url=await asset(name);if(token!==voiceToken||s.muted||s.mobileBlocked)return;return new Promise(resolve=>{const audio=new Audio(url);voice=audio;voiceEnd=resolve;const end=()=>{if(voice===audio){voice=null;voiceEnd=null;}resolve();};audio.onended=end;audio.onerror=end;audio.play().catch(end);});}
- function mute(){s.muted=!s.muted;video.muted=s.muted;if(s.muted)stopVoice();['sound-video','sound-task'].forEach(name=>action(name).textContent=s.muted?'Sesi aç':'Sesi kapat');}
+ function mute(){s.muted=!s.muted;video.muted=s.muted;if(s.muted)stopVoice();action('sound-video').textContent=s.muted?'♩':'♫';action('sound-video').setAttribute('aria-label',s.muted?'Sesi aç':'Sesi kapat');action('sound-task').textContent=s.muted?'Sesi aç':'Sesi kapat';}
  function gate(title,text,retry=false){el('gate-title').textContent=title;el('gate-text').textContent=text;action('resume').dataset.retry=String(retry);action('resume').textContent=retry?'Yeniden yükle':'Videoyu sürdür';root.querySelector('.gate').hidden=false;}
  function videoFailure(error){console.error(`Video ${s.video+1}`,error,video.error);if(error?.name==='NotAllowedError')return gate('Videoyu sürdürelim','Devam etmek için düğmeye tıkla.');const messages={1:'Oynatma kesildi.',2:'Video yüklenemedi.',3:'Video çözümlenemedi.',4:'Video adresi veya biçimi desteklenmiyor.'};gate('Video başlatılamadı',`Video ${s.video+1}: ${messages[video.error?.code]||error?.message||'Yeniden yüklemeyi dene.'}`,true);}
- async function playVideo(index){
-  const generation=++s.generation;cancelAnimationFrame(frame);stopVoice();video.pause();s.video=index;s.videoReady=false;s.done=false;s.hitSince=null;
+ async function playVideo(index,offset=0){
+  const generation=++s.generation;cancelAnimationFrame(frame);stopVoice();video.pause();s.video=index;s.mediaIndex=index;s.pendingSeek=offset;s.lastMedia=offset;s.lastSample=performance.now();s.videoReady=false;s.done=false;s.hitSince=null;
   s.combinedIntro=index===0;
-  s.resumeVideo=false;root.querySelector('.video-hud').hidden=false;root.querySelector('.gate').hidden=true;show('video');
-  el('video-label').textContent=`${index+1} / 5 · ${VIDEO_NAMES[index]}`;action('pause').textContent='Duraklat';
-  try{const url=await asset(s.combinedIntro?'video-giris.mp4':`video${index+1}.mp4`);if(generation!==s.generation)return;video.src=url;video.muted=s.muted;video.load();s.videoReady=true;if(s.mobileBlocked){s.resumeVideo=true;action('pause').textContent='Devam et';return;}await video.play();}catch(error){if(generation===s.generation&&s.screen==='video')videoFailure(error);}
+  s.resumeVideo=false;root.querySelector('.gate').hidden=true;show('video');
+  el('video-label').textContent=`${index+1} / 5 · ${VIDEO_NAMES[index]}`;refreshPlayer();
+  try{const url=await asset(s.combinedIntro?'video-giris.mp4':`video${index+1}.mp4`);if(generation!==s.generation)return;video.src=url;video.muted=s.muted;video.load();s.videoReady=true;if(s.mobileBlocked){s.resumeVideo=true;refreshPlayer();return;}await video.play();}catch(error){if(generation===s.generation&&s.screen==='video')videoFailure(error);}
  }
  function updateVideoArrival(){
   if(s.screen!=='video'||!s.videoReady||video.readyState<1||!Number.isFinite(video.duration))return;
-  if(s.combinedIntro){
-   s.video=video.currentTime>=INTRO_SECOND_PART?1:0;
-   el('video-label').textContent=`${s.video+1} / 5 · ${VIDEO_NAMES[s.video]}`;
-  }
-  const next=nextAfterVideo(s.video);
+  const now=performance.now(),delta=video.currentTime-s.lastMedia,realSeconds=(now-s.lastSample)/1000;
+  if(!video.seeking&&(!video.paused||video.ended)&&delta>=0&&delta<=realSeconds*Math.max(1,video.playbackRate)+.6)story.watch(storyTime());
+  s.lastMedia=video.currentTime;s.lastSample=now;
+  if(s.combinedIntro)s.video=video.currentTime>=INTRO_SECOND_PART?1:0;
+  el('video-label').textContent=`${s.video+1} / 5 · ${VIDEO_NAMES[s.video]}`;
+  refreshPlayer();
   if(video.ended)afterVideo();
  }
  function afterVideo(){
   if(s.screen!=='video'||s.mobileBlocked||document.hidden)return;
   const next=nextAfterVideo(s.video);
   if(next.type==='video')return playVideo(next.index);
-  if(next.type==='finish'){++s.generation;stopVoice();return show('finish');}
-  video.pause();
-  if(reducedMotion.matches)return enterTask(next.index,true);
-  startArrival(next.index);
- }
- function startArrival(index){
-  const generation=++s.generation;
-  const photo=document.createElement('canvas');
-  photo.width=video.videoWidth;photo.height=video.videoHeight;
-  photo.getContext('2d').drawImage(video,0,0);
-  const experiment=createExperiment(index);
-  root.dataset.screen=s.screen='transition';
-  root.querySelector('.video-hud').hidden=true;
-  tableScene.hidden=false;tableScene.inert=true;
-  toolbar.hidden=true;dock.hidden=true;root.querySelector('.success').hidden=true;
-  let elapsed=0,previous=null;
-  function step(time){
-   if(generation!==s.generation)return;
-   if(s.mobileBlocked||document.hidden){previous=null;frame=requestAnimationFrame(step);return;}
-   if(previous!==null)elapsed+=Math.min(85,time-previous);
-   previous=time;
-   const progress=Math.min(1,elapsed/ARRIVAL_MS);
-   const push=ease(progress/.4);
-   const framing={zoom:1+.805*push,originX:.5,originY:.8,shiftY:-.067*push};
-   ctx.setTransform(2,0,0,2,0,0);
-   ctx.drawImage(photo,-W*.5*(framing.zoom-1),H*(framing.shiftY-.8*(framing.zoom-1)),W*framing.zoom,H*framing.zoom);
-   // The virtual camera begins aligned to the tabletop before moving into play.
-   const rise=ease((progress-.30)/.70);
-   const opacity=ease((progress-.25)/.30);
-   if(opacity>0){
-    ctx.globalAlpha=opacity;
-    ctx.drawImage(lab3d.render(experiment,rise,0,[],0,framing),0,0,W,H);
-    ctx.globalAlpha=1;
-   }
-   if(progress===1){enterTask(index,true);return;}
-   frame=requestAnimationFrame(step);
-  }
-  frame=requestAnimationFrame(step);
+  if(next.type==='finish'){if(!story.completed.every(Boolean))return;++s.generation;stopVoice();return show('finish');}
+  if(!story.canOpen(next.index))return;
+  video.pause();enterTask(next.index,true);
  }
  function enterTask(index,arrived=false){
+  if(!story.canOpen(index))return;
+  video.pause();
   const generation=++s.generation;cancelAnimationFrame(frame);stopVoice();
   s.task=index;s.experiment=createExperiment(index);s.selection=mirrorSelection(mirrorOrder(index)[0]);
   tableScene.dataset.task=String(index+1);
@@ -127,7 +143,7 @@ export async function mountGame({resolveAsset,host=document.body}){
   canvas.style.cursor='';tableScene.inert=false;
   tableScene.classList.toggle('is-arrival',arrived);
   show('task');toolbar.hidden=false;dock.hidden=false;
-  buildSelectors();controls();canvas.focus({preventScroll:true});tick();
+  buildSelectors();controls();canvas.focus({preventScroll:true});tick();el('player').hidden=true;action('player-grip').setAttribute('aria-label','Oynatıcıyı göster');
   wait(600).then(()=>{if(generation===s.generation)speak('gorev'+(index+1)+'.wav');});
  }
  function selections(){return[...s.experiment.mirrors.map((_,index)=>mirrorSelection(index)),{type:'source'},{type:'star'}];}
@@ -182,7 +198,8 @@ export async function mountGame({resolveAsset,host=document.body}){
   if(s.experiment.lightOn)s.beam=Math.min(4000,s.beam+dt*2);
   const reached=s.experiment.lightOn&&result.success&&s.beam>=result.length;
   s.intensity+=(Number(reached||s.done)-s.intensity)*(1-Math.exp(-dt/95));
-  ctx.drawImage(lab3d.render(s.experiment,1,s.intensity,s.experiment.lightOn?result.points:[],s.beam),0,0,W,H);
+  ctx.drawImage(images.get(TASK_BACKGROUNDS[s.task]),0,0,W,H);
+  ctx.drawImage(lab3d.render(s.experiment,0,s.intensity,s.experiment.lightOn?result.points:[],s.beam),0,0,W,H);
   s.experiment.mirrors.forEach((m,i)=>{const p=lab3d.project(m,3);ctx.fillStyle=s.experiment.lightOn&&result.used.includes(i)?'#b7f3cb':'#e1e8ed';ctx.textAlign='center';ctx.font='bold 12px Segoe UI';ctx.fillText(`${i+1}${s.experiment.lightOn&&result.used.includes(i)?' ✓':''}`,p.x,p.y+27);});ctx.textAlign='left';
   if(s.intensity>.005){const p=lab3d.project(s.experiment.star),image=images.get('yildiz-parlama.png'),w=185,h=w*image.height/image.width;ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=s.intensity*(.95+.05*Math.sin(time/170));ctx.drawImage(image,p.x-w/2,p.y-h/2,w,h);ctx.restore();}
   if(!s.done){const handles=angleHandles(),object=objectPoint(s.experiment,s.selection),centre=lab3d.project(object);ctx.save();ctx.strokeStyle='#ffe4a5aa';ctx.lineWidth=1.4;ctx.setLineDash([3,4]);ctx.beginPath();for(let i=0;i<=64;i++){const a=i/64*Math.PI*2,p=lab3d.project({x:object.x+Math.cos(a)*43,y:object.y+Math.sin(a)*43});ctx[i?'lineTo':'moveTo'](p.x,p.y);}ctx.stroke();ctx.setLineDash([]);for(const handle of handles){const p=lab3d.project(handle);ctx.strokeStyle='#b8efff';ctx.beginPath();ctx.moveTo(centre.x,centre.y);ctx.lineTo(p.x,p.y);ctx.stroke();ctx.fillStyle='#eeffff';ctx.beginPath();ctx.arc(p.x,p.y,6,0,Math.PI*2);ctx.fill();}ctx.restore();}
@@ -196,12 +213,21 @@ export async function mountGame({resolveAsset,host=document.body}){
  }
  function tick(time=0){if(s.screen!=='task')return;if(!s.mobileBlocked)draw(time);else s.lastTime=0;frame=requestAnimationFrame(tick);}
  async function complete(){
-  if(s.done)return;s.done=true;s.drag=null;action('reset').disabled=true;dock.hidden=true;root.querySelector('.success').hidden=false;
+  if(s.done)return;s.done=true;story.complete(s.task);refreshPlayer();s.drag=null;action('reset').disabled=true;dock.hidden=true;root.querySelector('.success').hidden=false;
   el('status').textContent='Başardın! Yıldız aydınlandı.';const generation=s.generation;await wait(1200);if(generation!==s.generation)return;await speak('basari.wav');if(generation!==s.generation)return;await wait(700);if(generation===s.generation){if(s.mobileBlocked)s.pendingNextVideo=videoAfterTask(s.task);else playVideo(videoAfterTask(s.task));}
  }
  on(action('start'),'click',()=>playVideo(0));on(video,'ended',updateVideoArrival);on(video,'error',()=>{if(s.screen==='video')videoFailure(video.error);});
+ // Keep the single player in sync when a clip becomes ready.
+ on(video,'loadeddata',refreshPlayer);
+ on(video,'loadedmetadata',()=>{if(s.pendingSeek>0){video.currentTime=s.pendingSeek;s.pendingSeek=0;}s.lastSample=performance.now();});
+ on(video,'seeking',()=>{const requested=storyTime(),allowed=story.seek(requested);if(requested>allowed+.15)video.currentTime=Math.max(0,localTime(allowed));s.lastMedia=video.currentTime;s.lastSample=performance.now();});
+ on(video,'play',()=>{s.lastMedia=video.currentTime;s.lastSample=performance.now();showPlayer();refreshPlayer();});on(video,'pause',()=>{refreshPlayer();if(s.screen==='video')showPlayer();});
  on(video,'timeupdate',updateVideoArrival);on(video,'seeked',updateVideoArrival);
- on(action('pause'),'click',()=>{if(video.paused)video.play().then(()=>action('pause').textContent='Duraklat').catch(videoFailure);else{video.pause();action('pause').textContent='Devam et';}});on(action('replay'),'click',()=>playVideo(s.video));
+ on(action('pause'),'click',()=>{if(s.screen!=='video')return;if(video.paused)video.play().catch(videoFailure);else video.pause();refreshPlayer();showPlayer();});
+ on(action('backward'),'click',()=>seekStory(storyTime()-10));on(action('forward'),'click',()=>seekStory(storyTime()+10));
+ on(el('seek'),'input',()=>seekStory(Number(el('seek').value)));
+ taskMarkers.forEach((button,index)=>on(button,'click',()=>openTask(index)));
+ on(action('player-grip'),'click',()=>{if(el('player').hidden)showPlayer();else{clearTimeout(playerTimer);el('player').hidden=true;action('player-grip').setAttribute('aria-label','Oynatıcıyı göster');}});on(root,'pointermove',()=>{if(s.screen==='video')showPlayer();});on(root,'focusin',()=>{if(s.screen==='video')showPlayer();});
  on(action('resume'),'click',async()=>{if(action('resume').dataset.retry==='true')return playVideo(s.video);try{await video.play();root.querySelector('.gate').hidden=true;}catch(error){videoFailure(error);}});
  ['sound-video','sound-task'].forEach(name=>on(action(name),'click',mute));on(action('listen'),'click',()=>{if(!s.done)speak(`gorev${s.task+1}.wav`);});on(action('reset'),'click',()=>{if(!s.done)enterTask(s.task);});
  on(action('rotate-left'),'click',()=>rotate(currentAngle()-3));on(action('rotate-right'),'click',()=>rotate(currentAngle()+3));on(el('angle'),'input',()=>rotate(Number(el('angle').value)));on(action('light'),'click',toggleLight);on(action('edit'),'click',()=>{if(s.done)return;s.experiment.editing=!s.experiment.editing;cancelDrag();if(!s.experiment.editing&&s.selection.type!=='mirror')s.selection=mirrorSelection(mirrorOrder(s.task)[0]);controls();});
@@ -209,26 +235,31 @@ export async function mountGame({resolveAsset,host=document.body}){
  function updateMobile(){
   const blocked=needsLandscape(innerWidth,innerHeight),was=s.mobileBlocked;s.mobileBlocked=blocked;
   root.querySelector('.rotate-notice').hidden=!blocked;root.querySelector('.game-frame').inert=blocked;
-  if(blocked&&!was){stopRepeat();cancelDrag();s.hitSince=null;stopVoice();if(s.screen==='video'&&!video.paused){s.resumeVideo=true;video.pause();action('pause').textContent='Devam et';}}
-  if(!blocked&&was){s.lastTime=0;s.hitSince=null;updateVideoArrival();if(s.pendingNextVideo!==null){const next=s.pendingNextVideo;s.pendingNextVideo=null;s.resumeVideo=false;playVideo(next);}else if(s.resumeVideo&&s.screen==='video'){s.resumeVideo=false;video.play().then(()=>action('pause').textContent='Duraklat').catch(videoFailure);}}
+  if(blocked&&!was){stopRepeat();cancelDrag();s.hitSince=null;stopVoice();if(s.screen==='video'&&!video.paused){s.resumeVideo=true;video.pause();refreshPlayer();}}
+  if(!blocked&&was){s.lastTime=0;s.hitSince=null;updateVideoArrival();if(s.pendingNextVideo!==null){const next=s.pendingNextVideo;s.pendingNextVideo=null;s.resumeVideo=false;playVideo(next);}else if(s.resumeVideo&&s.screen==='video'){s.resumeVideo=false;video.play().then(refreshPlayer).catch(videoFailure);}}
  }
  on(window,'resize',updateMobile);on(window,'orientationchange',updateMobile);updateMobile();
  const viewport=document.querySelector('meta[name="viewport"]');if(viewport&&!viewport.content.includes('viewport-fit'))viewport.content+=', viewport-fit=cover';
  root.querySelectorAll('[data-fullscreen]').forEach(button=>{button.hidden=!root.requestFullscreen;on(button,'click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen();}catch(error){el('status').textContent='Tam ekran bu tarayıcıda kullanılamıyor.';}});});
- on(document,'fullscreenchange',()=>{root.querySelectorAll('[data-fullscreen]').forEach(button=>button.textContent=document.fullscreenElement?'Küçült':'Tam ekran');updateMobile();});
+ on(document,'fullscreenchange',()=>{root.querySelectorAll('[data-fullscreen]').forEach(button=>{button.textContent='⛶';button.setAttribute('aria-label',document.fullscreenElement?'Tam ekrandan çık':'Tam ekran');});updateMobile();});
  for(const [key,step] of [['rotate-left',-3],['rotate-right',3]]){on(action(key),'pointerdown',e=>{if(e.button!==0||s.done)return;stopRepeat();repeatDelay=setTimeout(()=>{rotate(currentAngle()+step);repeatTick=setInterval(()=>rotate(currentAngle()+step),120);},350);});on(action(key),'pointerleave',stopRepeat);}
  on(window,'pointerup',stopRepeat);on(window,'pointercancel',stopRepeat);on(window,'blur',stopRepeat);
- on(action('continue'),'click',()=>{if(s.done)playVideo(videoAfterTask(s.task));});on(action('restart'),'click',()=>{++s.generation;stopVoice();video.pause();show('cover');});
- on(document,'visibilitychange',()=>{if(document.hidden){if(s.screen==='video'&&!video.paused){video.pause();action('pause').textContent='Devam et';}stopVoice();}else updateVideoArrival();});
+ on(action('continue'),'click',()=>{if(s.done)playVideo(videoAfterTask(s.task));});on(action('restart'),'click',()=>{++s.generation;stopVoice();video.pause();story=createStoryProgress();show('cover');});
+ on(document,'visibilitychange',()=>{if(document.hidden){if(s.screen==='video'&&!video.paused){video.pause();refreshPlayer();}stopVoice();}else updateVideoArrival();});
  try{
-  const names=['baslangic.png','bitis.png','yildiz-parlama.png'];
+  const names=['baslangic.png','bitis.png','yildiz-parlama.png',...TASK_BACKGROUNDS];
   const imageLoads=names.map(async name=>{const image=new Image();image.src=await asset(name);await image.decode();images.set(name,image);});
   const [models]=await Promise.all([asset('isik-duzenegi.glb').then(loadLabModels),...imageLoads]);
 
   root.querySelector('[data-screen="cover"]').style.backgroundImage=`url("${await asset('baslangic.png')}")`;root.querySelector('[data-screen="finish"]').style.backgroundImage=`url("${await asset('bitis.png')}")`;
-  lab3d=createLab3D(models);
-  lab3d.render(createExperiment(2));
-  action('start').disabled=false;action('start').textContent='Başla';show('cover');
+  lab3d=createLab3D(models,{transparentBackground:true,showTable:false});
+  // Prepare all three arrangements in the same camera view as the films.
+  for(let index=0;index<3;index++){
+   const experiment=createExperiment(index);
+   lab3d.render(experiment,0);
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
+  action('start').disabled=false;el('loading').hidden=true;show('cover');
  }catch(error){console.error(error);const message=root.querySelector('.load-error');message.hidden=false;message.textContent='Görseller veya 3B düzenek yüklenemedi: '+error.message;}
- return{dispose(){++s.generation;abort.abort();stopRepeat();stopVoice();video.pause();cancelAnimationFrame(frame);lab3d?.dispose();root.remove();}};
+ return{dispose(){++s.generation;abort.abort();clearTimeout(playerTimer);stopRepeat();stopVoice();video.pause();cancelAnimationFrame(frame);lab3d?.dispose();root.remove();}};
 }

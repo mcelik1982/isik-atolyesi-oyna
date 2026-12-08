@@ -37,6 +37,15 @@ export function configureLabCamera(camera, progress=1, framing=wideFraming) {
  camera.updateMatrixWorld();
  return elevation;
 }
+// Keep all three arrangements on the visible mat in the original film view.
+export function configureVideoCamera(camera){
+ const elevation=Math.asin(.3);
+ camera.zoom=1/.72;
+ camera.position.set(420,OPTICAL_HEIGHT+1200*Math.sin(elevation),30+1200*Math.cos(elevation));
+ camera.up.set(0,1,0);camera.lookAt(420,OPTICAL_HEIGHT,30);
+ camera.updateProjectionMatrix();camera.updateMatrixWorld();
+ return elevation;
+}
 function environment(){
  const canvas=document.createElement('canvas');
  canvas.width=1024;canvas.height=512;
@@ -73,7 +82,7 @@ export async function loadLabModels(url){
  return scene;
 }
 
-export function createLab3D(models,{transparentBackground=false}={}){
+export function createLab3D(models,{transparentBackground=false,showTable=true}={}){
  const surface=document.createElement('canvas'),renderer=new T.WebGLRenderer({canvas:surface,antialias:true,alpha:transparentBackground,preserveDrawingBuffer:true,powerPreference:'high-performance'});
  const profile=mobileRenderProfile(matchMedia('(pointer: coarse)').matches,innerWidth,devicePixelRatio);
  renderer.setPixelRatio(profile.pixelRatio);renderer.setSize(profile.width,profile.height,false);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
@@ -114,6 +123,7 @@ export function createLab3D(models,{transparentBackground=false}={}){
   return object;
  }
  const worktable=prop('Worktable');
+ worktable.visible=showTable;
  worktable.traverse(part=>{
   if(part.isMesh&&part.material.map)part.material.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
  });
@@ -142,7 +152,7 @@ export function createLab3D(models,{transparentBackground=false}={}){
  const beamGeometry=new T.CylinderGeometry(1,1,1,12),beamCore=new T.MeshBasicMaterial({color:'#fff3b5',toneMapped:false}),beamHalo=new T.MeshBasicMaterial({color:'#ffd06c',transparent:true,opacity:.16,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false});
  const beamPool=Array.from({length:17},()=>{const core=new T.Mesh(beamGeometry,beamCore),halo=new T.Mesh(beamGeometry,beamHalo);scene.add(core,halo);return{core,halo};}),up=new T.Vector3(0,1,0),direction=new T.Vector3();
  function updateBeams(points,distance){let remaining=distance;beamPool.forEach(({core,halo},i)=>{core.visible=halo.visible=i<points.length-1&&remaining>0;if(!core.visible)return;const a=points[i],b=points[i+1],length=Math.hypot(b.x-a.x,b.y-a.y),shown=Math.min(length,remaining);remaining-=length;if(shown<.001){core.visible=halo.visible=false;return;}direction.set((b.x-a.x)/length,0,(b.y-a.y)/length);for(const [m,r] of [[core,.85],[halo,2.5]]){m.position.set(a.x+direction.x*shown/2,OPTICAL_HEIGHT,a.y+direction.z*shown/2);m.quaternion.setFromUnitVectors(up,direction);m.scale.set(r,shown,r);}});}
- function setCamera(t=1,framing){return configureLabCamera(camera,t,framing);}
+ function setCamera(t=1,framing){return showTable?configureLabCamera(camera,t,framing):configureVideoCamera(camera);}
  function project(p,height=OPTICAL_HEIGHT){vector.set(p.x,height,p.y).project(camera);return{x:(vector.x+1)*W/2,y:(1-vector.y)*H/2};}
  function unproject(p){raycaster.setFromCamera(new T.Vector2(p.x/W*2-1,1-p.y/H*2),camera);return raycaster.ray.intersectPlane(plane,intersection)?{x:intersection.x,y:intersection.z}:null;}
  function pick(p){raycaster.setFromCamera(new T.Vector2(p.x/W*2-1,1-p.y/H*2),camera);const roots=[...mirrors.map(m=>m.group).filter(g=>g.visible),source,star];const hits=raycaster.intersectObjects(roots,true);if(!hits.length)return null;let root=hits[0].object;while(root.parent&&root.parent!==scene)root=root.parent;const index=mirrors.findIndex(m=>m.group===root);return index>=0?{type:'mirror',index}:root===source?{type:'source'}:root===star?{type:'star'}:null;}

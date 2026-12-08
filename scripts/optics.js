@@ -94,6 +94,24 @@ export function nextAfterVideo(index) {
   return { type: "finish" };
 }
 export function videoAfterTask(index) { return index + 2; }
+
+// The five short films share one timeline. Activities stop forward progress
+// until their preceding film has been watched and the experiment is solved.
+export const STORY_TASK_TIMES=[16,24,32];
+export const STORY_DURATION=40;
+export function createStoryProgress(){
+ let watched=0;
+ const completed=[false,false,false];
+ const limit=()=>Math.min(watched,STORY_TASK_TIMES[completed.indexOf(false)]??STORY_DURATION);
+ const canOpen=index=>Number.isInteger(index)&&index>=0&&index<3&&watched>=STORY_TASK_TIMES[index]-.05&&completed.slice(0,index).every(Boolean);
+ return{
+  get watched(){return watched;},get completed(){return [...completed];},get limit(){return limit();},
+  watch(seconds){const gate=STORY_TASK_TIMES[completed.indexOf(false)]??STORY_DURATION;watched=Math.max(watched,Math.min(gate,Math.max(0,seconds)));return watched;},
+  canOpen,
+  complete(index){if(!canOpen(index))return false;completed[index]=true;return true;},
+  seek(seconds){return Math.max(0,Math.min(Number.isFinite(seconds)?seconds:0,limit()));}
+ };
+}
 export function snapSlot(level, mirrors, selected, point, radius = 65) {
   let closest = -1, distance = radius;
   level.slots.forEach((slot, i) => {
