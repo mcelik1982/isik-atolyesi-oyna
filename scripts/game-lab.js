@@ -6,7 +6,6 @@ const W=1000,H=562.5,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const INTRO_SECOND_PART=8;
 const VIDEO_NAMES=['Deneye başlıyoruz','Işığın yönünü değiştir','Yeni bir ışık yolu','Işık atölyesi','Birlikte başardık'];
 const mirrorSelection=index=>({type:'mirror',index});
-const TASK_BACKGROUNDS=['video2-bos-duzenek.png','video3-bos-duzenek.png','video4-bos-duzenek.png'];
 const sameSelection=(a,b)=>a?.type===b?.type&&a?.index===b?.index;
 
 export async function mountGame({resolveAsset,host=document.body}){
@@ -53,19 +52,19 @@ export async function mountGame({resolveAsset,host=document.body}){
  const video=root.querySelector('video'),canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d');
  const tableScene=root.querySelector('.table-scene'),toolbar=root.querySelector('.task-toolbar');
  const dock=root.querySelector('.lab-controls');
+ const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
  let story=createStoryProgress(),playerTimer=null;
  const taskMarkers=[...root.querySelectorAll('[data-task-marker]')];
  const abort=new AbortController(),urls=new Map(),images=new Map();
  const s={screen:'cover',task:0,video:0,mediaIndex:0,lastMedia:0,lastSample:0,pendingSeek:0,combinedIntro:false,videoReady:false,experiment:null,selection:mirrorSelection(0),drag:null,generation:0,done:false,muted:false,
   beam:0,hitSince:null,intensity:0,lastTime:0,mobileBlocked:false,resumeVideo:false,pendingNextVideo:null,pointerKind:'mouse'};
- let frame=0,voice=null,voiceEnd=null,voiceToken=0,lab3d=null,repeatDelay=null,repeatTick=null;
+ let frame=0,voice=null,voiceEnd=null,voiceToken=0,lab3d=null,repeatDelay=null,repeatTick=null,arrivalAnimation=null;
  const on=(target,type,fn,options={})=>target.addEventListener(type,fn,{signal:abort.signal,...options});
  const asset=name=>{if(!urls.has(name)){const request=Promise.resolve().then(()=>resolveAsset(name));urls.set(name,request);request.catch(()=>urls.delete(name));}return urls.get(name);};
  function show(name){
   s.screen=name;root.dataset.screen=name;
   root.querySelectorAll('[data-screen]').forEach(section=>section.hidden=section.dataset.screen!==name);
-  // A single video surface remains behind every experiment.
-  if(name==='task')root.querySelector('[data-screen="video"]').hidden=false;
+  // Experiments stay in this player, with a close view of the table only.
   showPlayer();refreshPlayer();
  }
  function formatTime(seconds){const value=Math.max(0,Math.floor(seconds));return Math.floor(value/60)+':'+String(value%60).padStart(2,'0');}
@@ -107,6 +106,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  function gate(title,text,retry=false){el('gate-title').textContent=title;el('gate-text').textContent=text;action('resume').dataset.retry=String(retry);action('resume').textContent=retry?'Yeniden yükle':'Videoyu sürdür';root.querySelector('.gate').hidden=false;}
  function videoFailure(error){console.error(`Video ${s.video+1}`,error,video.error);if(error?.name==='NotAllowedError')return gate('Videoyu sürdürelim','Devam etmek için düğmeye tıkla.');const messages={1:'Oynatma kesildi.',2:'Video yüklenemedi.',3:'Video çözümlenemedi.',4:'Video adresi veya biçimi desteklenmiyor.'};gate('Video başlatılamadı',`Video ${s.video+1}: ${messages[video.error?.code]||error?.message||'Yeniden yüklemeyi dene.'}`,true);}
  async function playVideo(index,offset=0){
+  cancelArrival();
   const generation=++s.generation;cancelAnimationFrame(frame);stopVoice();video.pause();s.video=index;s.mediaIndex=index;s.pendingSeek=offset;s.lastMedia=offset;s.lastSample=performance.now();s.videoReady=false;s.done=false;s.hitSince=null;
   s.combinedIntro=index===0;
   s.resumeVideo=false;root.querySelector('.gate').hidden=true;show('video');
@@ -133,6 +133,8 @@ export async function mountGame({resolveAsset,host=document.body}){
  }
  function enterTask(index,arrived=false){
   if(!story.canOpen(index))return;
+  const blendFromVideo=arrived&&s.screen==='video'&&!reducedMotion.matches;
+  cancelArrival();
   video.pause();
   const generation=++s.generation;cancelAnimationFrame(frame);stopVoice();
   s.task=index;s.experiment=createExperiment(index);s.selection=mirrorSelection(mirrorOrder(index)[0]);
@@ -140,11 +142,33 @@ export async function mountGame({resolveAsset,host=document.body}){
   s.drag=null;s.done=false;s.beam=0;s.hitSince=null;s.intensity=0;s.lastTime=0;
   el('status').textContent='';el('task-number').textContent=(index+1)+' / 3';
   root.querySelector('.success').hidden=true;action('reset').disabled=false;
-  canvas.style.cursor='';tableScene.inert=false;
+  canvas.style.cursor='';tableScene.inert=blendFromVideo;
   tableScene.classList.toggle('is-arrival',arrived);
-  show('task');toolbar.hidden=false;dock.hidden=false;
-  buildSelectors();controls();canvas.focus({preventScroll:true});tick();el('player').hidden=true;action('player-grip').setAttribute('aria-label','Oynatıcıyı göster');
-  wait(600).then(()=>{if(generation===s.generation)speak('gorev'+(index+1)+'.wav');});
+  show('task');toolbar.hidden=true;dock.hidden=true;
+  buildSelectors();controls();tick();el('player').hidden=true;action('player-grip').hidden=blendFromVideo;action('player-grip').setAttribute('aria-label','Oynatıcıyı göster');
+  function ready(){
+   if(generation!==s.generation||s.screen!=='task')return;
+   arrivalAnimation=null;delete root.dataset.transition;
+   root.querySelector('[data-screen="video"]').hidden=true;
+   tableScene.inert=false;toolbar.hidden=false;dock.hidden=false;action('player-grip').hidden=false;
+   if(!s.mobileBlocked&&!document.hidden)canvas.focus({preventScroll:true});
+   wait(450).then(()=>{if(generation===s.generation&&!document.hidden&&!s.mobileBlocked)speak('gorev'+(index+1)+'.wav');});
+  }
+  if(blendFromVideo){
+   // Blend the real final video frame directly into the already-rendered table.
+   // The video remains underneath until the single dissolve has finished.
+   root.querySelector('[data-screen="video"]').hidden=false;
+   root.dataset.transition='video-task';
+   arrivalAnimation=canvas.animate([{opacity:0},{opacity:1}],{duration:720,easing:'cubic-bezier(.4,0,.2,1)'});
+   arrivalAnimation.finished.then(ready,()=>{});syncArrivalPlayback();
+  }else ready();
+ }
+ function cancelArrival(){
+  arrivalAnimation?.cancel();arrivalAnimation=null;delete root.dataset.transition;tableScene.inert=false;
+ }
+ function syncArrivalPlayback(){
+  if(!arrivalAnimation)return;
+  if(s.mobileBlocked||document.hidden)arrivalAnimation.pause();else arrivalAnimation.play();
  }
  function selections(){return[...s.experiment.mirrors.map((_,index)=>mirrorSelection(index)),{type:'source'},{type:'star'}];}
  function name(selection){return selection.type==='mirror'?`Ayna ${selection.index+1}`:selection.type==='source'?'Işık kaynağı':'Yıldız';}
@@ -198,7 +222,6 @@ export async function mountGame({resolveAsset,host=document.body}){
   if(s.experiment.lightOn)s.beam=Math.min(4000,s.beam+dt*2);
   const reached=s.experiment.lightOn&&result.success&&s.beam>=result.length;
   s.intensity+=(Number(reached||s.done)-s.intensity)*(1-Math.exp(-dt/95));
-  ctx.drawImage(images.get(TASK_BACKGROUNDS[s.task]),0,0,W,H);
   ctx.drawImage(lab3d.render(s.experiment,0,s.intensity,s.experiment.lightOn?result.points:[],s.beam),0,0,W,H);
   s.experiment.mirrors.forEach((m,i)=>{const p=lab3d.project(m,3);ctx.fillStyle=s.experiment.lightOn&&result.used.includes(i)?'#b7f3cb':'#e1e8ed';ctx.textAlign='center';ctx.font='bold 12px Segoe UI';ctx.fillText(`${i+1}${s.experiment.lightOn&&result.used.includes(i)?' ✓':''}`,p.x,p.y+27);});ctx.textAlign='left';
   if(s.intensity>.005){const p=lab3d.project(s.experiment.star),image=images.get('yildiz-parlama.png'),w=185,h=w*image.height/image.width;ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=s.intensity*(.95+.05*Math.sin(time/170));ctx.drawImage(image,p.x-w/2,p.y-h/2,w,h);ctx.restore();}
@@ -234,6 +257,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  function stopRepeat(){clearTimeout(repeatDelay);clearInterval(repeatTick);repeatDelay=repeatTick=null;}
  function updateMobile(){
   const blocked=needsLandscape(innerWidth,innerHeight),was=s.mobileBlocked;s.mobileBlocked=blocked;
+  syncArrivalPlayback();
   root.querySelector('.rotate-notice').hidden=!blocked;root.querySelector('.game-frame').inert=blocked;
   if(blocked&&!was){stopRepeat();cancelDrag();s.hitSince=null;stopVoice();if(s.screen==='video'&&!video.paused){s.resumeVideo=true;video.pause();refreshPlayer();}}
   if(!blocked&&was){s.lastTime=0;s.hitSince=null;updateVideoArrival();if(s.pendingNextVideo!==null){const next=s.pendingNextVideo;s.pendingNextVideo=null;s.resumeVideo=false;playVideo(next);}else if(s.resumeVideo&&s.screen==='video'){s.resumeVideo=false;video.play().then(refreshPlayer).catch(videoFailure);}}
@@ -244,16 +268,16 @@ export async function mountGame({resolveAsset,host=document.body}){
  on(document,'fullscreenchange',()=>{root.querySelectorAll('[data-fullscreen]').forEach(button=>{button.textContent='⛶';button.setAttribute('aria-label',document.fullscreenElement?'Tam ekrandan çık':'Tam ekran');});updateMobile();});
  for(const [key,step] of [['rotate-left',-3],['rotate-right',3]]){on(action(key),'pointerdown',e=>{if(e.button!==0||s.done)return;stopRepeat();repeatDelay=setTimeout(()=>{rotate(currentAngle()+step);repeatTick=setInterval(()=>rotate(currentAngle()+step),120);},350);});on(action(key),'pointerleave',stopRepeat);}
  on(window,'pointerup',stopRepeat);on(window,'pointercancel',stopRepeat);on(window,'blur',stopRepeat);
- on(action('continue'),'click',()=>{if(s.done)playVideo(videoAfterTask(s.task));});on(action('restart'),'click',()=>{++s.generation;stopVoice();video.pause();story=createStoryProgress();show('cover');});
- on(document,'visibilitychange',()=>{if(document.hidden){if(s.screen==='video'&&!video.paused){video.pause();refreshPlayer();}stopVoice();}else updateVideoArrival();});
+ on(action('continue'),'click',()=>{if(s.done)playVideo(videoAfterTask(s.task));});on(action('restart'),'click',()=>{++s.generation;cancelArrival();stopVoice();video.pause();story=createStoryProgress();show('cover');});
+ on(document,'visibilitychange',()=>{syncArrivalPlayback();if(document.hidden){if(s.screen==='video'&&!video.paused){video.pause();refreshPlayer();}stopVoice();}else updateVideoArrival();});
  try{
-  const names=['baslangic.png','bitis.png','yildiz-parlama.png',...TASK_BACKGROUNDS];
+  const names=['baslangic.png','bitis.png','yildiz-parlama.png'];
   const imageLoads=names.map(async name=>{const image=new Image();image.src=await asset(name);await image.decode();images.set(name,image);});
   const [models]=await Promise.all([asset('isik-duzenegi.glb').then(loadLabModels),...imageLoads]);
 
   root.querySelector('[data-screen="cover"]').style.backgroundImage=`url("${await asset('baslangic.png')}")`;root.querySelector('[data-screen="finish"]').style.backgroundImage=`url("${await asset('bitis.png')}")`;
-  lab3d=createLab3D(models,{transparentBackground:true,showTable:false});
-  // Prepare all three arrangements in the same camera view as the films.
+  lab3d=createLab3D(models,{taskView:true});
+  // Prepare every arrangement in the shared table camera before playback.
   for(let index=0;index<3;index++){
    const experiment=createExperiment(index);
    lab3d.render(experiment,0);
@@ -261,5 +285,5 @@ export async function mountGame({resolveAsset,host=document.body}){
   }
   action('start').disabled=false;el('loading').hidden=true;show('cover');
  }catch(error){console.error(error);const message=root.querySelector('.load-error');message.hidden=false;message.textContent='Görseller veya 3B düzenek yüklenemedi: '+error.message;}
- return{dispose(){++s.generation;abort.abort();clearTimeout(playerTimer);stopRepeat();stopVoice();video.pause();cancelAnimationFrame(frame);lab3d?.dispose();root.remove();}};
+ return{dispose(){++s.generation;cancelArrival();abort.abort();clearTimeout(playerTimer);stopRepeat();stopVoice();video.pause();cancelAnimationFrame(frame);lab3d?.dispose();root.remove();}};
 }

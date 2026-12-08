@@ -203,7 +203,7 @@
 #isik-oyun .story-timeline input::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:13px;height:13px;border:2px solid #fffaf0;border-radius:50%;background:#f58a21;box-shadow:0 1px 3px #0002}
 #isik-oyun .story-timeline input::-moz-range-thumb{width:11px;height:11px;border:2px solid #fffaf0;border-radius:50%;background:#f58a21}
 #isik-oyun .story-markers{position:absolute;inset:0;pointer-events:none}
-#isik-oyun .story-markers button{position:absolute;top:0;transform:translateX(-50%);pointer-events:auto;width:31px;height:31px;min-width:31px;min-height:31px;border:2px solid #fffaf0;background:#e9e0d1;color:#ad9f88;opacity:1;box-shadow:0 1px 3px #0002}
+#isik-oyun .story-markers button{position:absolute;top:0;transform:translateX(-50%) scale(1.2);transform-origin:center;pointer-events:auto;width:31px;height:31px;min-width:31px;min-height:31px;border:2px solid #fffaf0;background:#e9e0d1;color:#ad9f88;opacity:1;box-shadow:0 1px 3px #0002}
 #isik-oyun .story-markers button svg{width:21px;height:21px}
 #isik-oyun .story-markers button:not(:disabled){background:#ffdc99;color:#e88315}
 #isik-oyun .story-markers button.is-current{background:#ff9c34;color:#fff;outline:2px solid #ffc980;outline-offset:2px}

@@ -2,6 +2,21 @@ import * as T from './three.module.js';
 import {GLTFLoader} from './GLTFLoader.js';
 import {mobileRenderProfile} from './mobile-support.js';
 export const OPTICAL_HEIGHT=70;
+export function flashlightProfile(distance,bounces=0){
+ const travel=Math.max(0,distance);
+ return{radius:Math.min(24,4.2+travel*.035),strength:Math.pow(.82,Math.max(0,bounces))/(1+travel/900)};
+}
+export function configureMirrorCamera(camera,origin,normal,reflected=camera.clone()){
+ const n=normal.clone().normalize(),position=camera.getWorldPosition(new T.Vector3());
+ const side=n.dot(position.clone().sub(origin));
+ reflected.copy(camera,false);
+ reflected.position.copy(position).addScaledVector(n,-2*side);
+ const direction=camera.getWorldDirection(new T.Vector3()).reflect(n);
+ reflected.up.set(0,1,0).applyQuaternion(camera.getWorldQuaternion(new T.Quaternion())).reflect(n);
+ reflected.lookAt(reflected.position.clone().add(direction));
+ reflected.updateMatrixWorld();
+ return side>0;
+}
 const W=1000,H=562.5;
 const filmFramings=[
  {zoom:1.26,originX:.47},
@@ -46,6 +61,14 @@ export function configureVideoCamera(camera){
  camera.updateProjectionMatrix();camera.updateMatrixWorld();
  return elevation;
 }
+export function configureTaskCamera(camera){
+ const elevation=T.MathUtils.degToRad(50);
+ camera.zoom=1.12;
+ camera.position.set(420,OPTICAL_HEIGHT+1200*Math.sin(elevation),300+1200*Math.cos(elevation));
+ camera.up.set(0,1,0);camera.lookAt(420,OPTICAL_HEIGHT,300);
+ camera.updateProjectionMatrix();camera.updateMatrixWorld();
+ return elevation;
+}
 function environment(){
  const canvas=document.createElement('canvas');
  canvas.width=1024;canvas.height=512;
@@ -82,7 +105,7 @@ export async function loadLabModels(url){
  return scene;
 }
 
-export function createLab3D(models,{transparentBackground=false,showTable=true}={}){
+export function createLab3D(models,{transparentBackground=false,showTable=true,taskView=false}={}){
  const surface=document.createElement('canvas'),renderer=new T.WebGLRenderer({canvas:surface,antialias:true,alpha:transparentBackground,preserveDrawingBuffer:true,powerPreference:'high-performance'});
  const profile=mobileRenderProfile(matchMedia('(pointer: coarse)').matches,innerWidth,devicePixelRatio);
  renderer.setPixelRatio(profile.pixelRatio);renderer.setSize(profile.width,profile.height,false);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
@@ -132,6 +155,51 @@ export function createLab3D(models,{transparentBackground=false,showTable=true}=
   contact(group,87,82);
   return {group,swivel:group.getObjectByName('MirrorSwivel')};
  });
+ const reflectionTargets=[],reflectionSurfaces=[];
+ const mirrorShape=new T.Shape(),halfW=28.8,halfH=42.8,corner=3.7;
+ mirrorShape.moveTo(-halfW+corner,-halfH);mirrorShape.lineTo(halfW-corner,-halfH);mirrorShape.quadraticCurveTo(halfW,-halfH,halfW,-halfH+corner);mirrorShape.lineTo(halfW,halfH-corner);mirrorShape.quadraticCurveTo(halfW,halfH,halfW-corner,halfH);mirrorShape.lineTo(-halfW+corner,halfH);mirrorShape.quadraticCurveTo(-halfW,halfH,-halfW,halfH-corner);mirrorShape.lineTo(-halfW,-halfH+corner);mirrorShape.quadraticCurveTo(-halfW,-halfH,-halfW+corner,-halfH);
+ const reflectiveGeometry=new T.ShapeGeometry(mirrorShape,8);
+ for(const mirror of mirrors){
+  const size=profile.width<=1000?256:512;
+  const target=new T.WebGLRenderTarget(size,Math.round(size*H/W),{depthBuffer:true});
+  const matrix=new T.Matrix4();
+  const material=new T.ShaderMaterial({name:'Canlı ön yüz yansıması',side:T.FrontSide,
+   uniforms:{reflection:{value:target.texture},projection:{value:matrix}},
+   vertexShader:`uniform mat4 projection;varying vec4 reflectedUv;void main(){reflectedUv=projection*vec4(position,1.0);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+   fragmentShader:`uniform sampler2D reflection;varying vec4 reflectedUv;void main(){vec3 image=texture2DProj(reflection,reflectedUv).rgb;gl_FragColor=vec4(mix(vec3(.52,.59,.62),image,.94),1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+   }`});
+  const surface=new T.Mesh(reflectiveGeometry,material);surface.name='Canlı ayna yüzeyi';surface.position.z=.49;surface.raycast=()=>{};
+  const glass=mirror.group.getObjectByName(T.PropertyBinding.sanitizeNodeName('Ön ayna camı'));
+  if(!glass)throw new Error('Aynanın ön camı bulunamadı.');
+  glass.add(surface);
+  Object.assign(mirror,{reflection:surface,reflectionTarget:target,reflectionMatrix:matrix,reflectionCamera:camera.clone()});
+  reflectionTargets.push(target);reflectionSurfaces.push(surface);
+ }
+ let lastReflection=-Infinity,lastReflectionKey='';
+ const reflectionOrigin=new T.Vector3(),reflectionNormal=new T.Vector3();
+ function updateReflections(experiment,intensity,distance){
+  const key=[camera.position.x,camera.position.y,camera.position.z,camera.zoom,experiment.source.x,experiment.source.y,experiment.sourceAngle,experiment.star.x,experiment.star.y,experiment.lightOn,Math.round(intensity*50),Number.isFinite(distance)?Math.round(distance/20):0,...experiment.mirrors.flatMap(m=>[m.x,m.y,m.angle,m.frontSign])].join(',');
+  const now=performance.now();if(key===lastReflectionKey||now-lastReflection<(profile.width<=1000?66:33))return;lastReflection=now;lastReflectionKey=key;
+  scene.updateMatrixWorld(true);
+  const savedTarget=renderer.getRenderTarget(),savedBackground=scene.background,savedClipping=renderer.clippingPlanes,savedShadow=renderer.shadowMap.autoUpdate,savedTable=worktable.visible,savedBackgroundIntensity=scene.backgroundIntensity;
+  reflectionSurfaces.forEach(surface=>surface.visible=false);
+  scene.background=env;scene.backgroundIntensity=.45;worktable.visible=true;renderer.shadowMap.autoUpdate=false;
+  try{
+   for(const mirror of mirrors){
+    if(!mirror.group.visible)continue;
+    mirror.reflection.getWorldPosition(reflectionOrigin);reflectionNormal.set(0,0,1).transformDirection(mirror.reflection.matrixWorld);
+    if(!configureMirrorCamera(camera,reflectionOrigin,reflectionNormal,mirror.reflectionCamera))continue;
+    const clip=new T.Plane().setFromNormalAndCoplanarPoint(reflectionNormal,reflectionOrigin);clip.constant-=.08;
+    renderer.clippingPlanes=[clip];mirror.group.visible=false;
+    mirror.reflectionMatrix.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1).multiply(mirror.reflectionCamera.projectionMatrix).multiply(mirror.reflectionCamera.matrixWorldInverse).multiply(mirror.reflection.matrixWorld);
+    try{renderer.setRenderTarget(mirror.reflectionTarget);renderer.clear();renderer.render(scene,mirror.reflectionCamera);}finally{mirror.group.visible=true;}
+   }
+  }finally{
+   renderer.setRenderTarget(savedTarget);scene.background=savedBackground;scene.backgroundIntensity=savedBackgroundIntensity;renderer.clippingPlanes=savedClipping;renderer.shadowMap.autoUpdate=savedShadow;worktable.visible=savedTable;reflectionSurfaces.forEach(surface=>surface.visible=true);
+  }
+ }
  const source=prop('LightSource');
  const lens=source.getObjectByName('LightLens');
  lens.material.emissive.set('#ffcb78');
@@ -149,14 +217,47 @@ export function createLab3D(models,{transparentBackground=false,showTable=true}=
  const vector=new T.Vector3(),raycaster=new T.Raycaster(),plane=new T.Plane(new T.Vector3(0,1,0),-OPTICAL_HEIGHT),intersection=new T.Vector3();
  // Real world-space beams share the optical centre height and use the depth
  // buffer. They cannot be painted over a stand or appear below the mirror.
- const beamGeometry=new T.CylinderGeometry(1,1,1,12),beamCore=new T.MeshBasicMaterial({color:'#fff3b5',toneMapped:false}),beamHalo=new T.MeshBasicMaterial({color:'#ffd06c',transparent:true,opacity:.16,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false});
- const beamPool=Array.from({length:17},()=>{const core=new T.Mesh(beamGeometry,beamCore),halo=new T.Mesh(beamGeometry,beamHalo);scene.add(core,halo);return{core,halo};}),up=new T.Vector3(0,1,0),direction=new T.Vector3();
- function updateBeams(points,distance){let remaining=distance;beamPool.forEach(({core,halo},i)=>{core.visible=halo.visible=i<points.length-1&&remaining>0;if(!core.visible)return;const a=points[i],b=points[i+1],length=Math.hypot(b.x-a.x,b.y-a.y),shown=Math.min(length,remaining);remaining-=length;if(shown<.001){core.visible=halo.visible=false;return;}direction.set((b.x-a.x)/length,0,(b.y-a.y)/length);for(const [m,r] of [[core,.85],[halo,2.5]]){m.position.set(a.x+direction.x*shown/2,OPTICAL_HEIGHT,a.y+direction.z*shown/2);m.quaternion.setFromUnitVectors(up,direction);m.scale.set(r,shown,r);}});}
- function setCamera(t=1,framing){return showTable?configureLabCamera(camera,t,framing):configureVideoCamera(camera);}
+ const beamGeometry=new T.CylinderGeometry(1,1,1,24,1,true),floorGeometry=new T.PlaneGeometry(1,1);
+ const up=new T.Vector3(0,1,0),direction=new T.Vector3(),floorRotation=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2);
+ const beamPool=Array.from({length:17},()=>{
+  const beam=new T.Mesh(beamGeometry,new T.ShaderMaterial({name:'Yumuşak fener demeti',transparent:true,depthWrite:false,blending:T.NormalBlending,toneMapped:false,
+   uniforms:{beamLength:{value:1},radii:{value:new T.Vector2(4.2,4.2)},strength:{value:0},endPlane:{value:new T.Vector4(0,0,0,1)},color:{value:new T.Color('#ffe2a5')}},
+   vertexShader:`uniform float beamLength;uniform vec2 radii;varying vec2 beamUv;varying vec3 facingNormal;varying vec3 viewDirection;varying vec3 worldPoint;void main(){beamUv=uv;vec3 p=position;p.xz*=mix(radii.x,radii.y,uv.y);p.y*=beamLength;vec4 view=modelViewMatrix*vec4(p,1.0);facingNormal=normalize(normalMatrix*normal);viewDirection=-view.xyz;worldPoint=(modelMatrix*vec4(p,1.0)).xyz;gl_Position=projectionMatrix*view;}`,
+   fragmentShader:`uniform float strength;uniform vec4 endPlane;uniform vec3 color;varying vec2 beamUv;varying vec3 facingNormal;varying vec3 viewDirection;varying vec3 worldPoint;void main(){if(dot(endPlane.xyz,worldPoint)+endPlane.w<0.0)discard;float facing=max(0.0,dot(normalize(facingNormal),normalize(viewDirection)));float soft=pow(facing,1.7);float along=mix(1.0,.55,beamUv.y);gl_FragColor=vec4(color,.34*strength*soft*along);
+    #include <colorspace_fragment>
+   }`}));
+  const floor=new T.Mesh(floorGeometry,new T.ShaderMaterial({name:'Hafif masa ışığı',transparent:true,depthWrite:false,toneMapped:false,
+   uniforms:{strength:{value:0},color:{value:new T.Color('#ffe1a1')}},
+   vertexShader:`varying vec2 spillUv;varying vec3 worldPoint;void main(){spillUv=uv;worldPoint=(modelMatrix*vec4(position,1.0)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+   fragmentShader:`uniform float strength;uniform vec3 color;varying vec2 spillUv;varying vec3 worldPoint;void main(){if(worldPoint.z<140.0||worldPoint.z>490.0||worldPoint.x<78.0||worldPoint.x>780.0)discard;float across=exp(-pow((spillUv.x-.5)*3.8,2.0));float edges=smoothstep(0.0,.16,spillUv.x)*smoothstep(0.0,.16,1.0-spillUv.x);float along=smoothstep(0.0,.14,spillUv.y)*smoothstep(0.0,.22,1.0-spillUv.y);gl_FragColor=vec4(color,.065*strength*across*edges*along);
+    #include <colorspace_fragment>
+   }`}));
+  beam.raycast=floor.raycast=()=>{};scene.add(beam,floor);return{beam,floor};
+ });
+ function updateBeams(points,distance,experiment){
+  let remaining=distance,travelled=0;
+  beamPool.forEach(({beam,floor},i)=>{
+   beam.visible=floor.visible=i<points.length-1&&remaining>0;if(!beam.visible)return;
+   const a=points[i],b=points[i+1],length=Math.hypot(b.x-a.x,b.y-a.y),shown=Math.min(length,remaining);remaining-=length;
+   if(shown<.001){beam.visible=floor.visible=false;return;}
+   direction.set((b.x-a.x)/length,0,(b.y-a.y)/length);
+   const start=flashlightProfile(travelled,i),end=flashlightProfile(travelled+shown,i),uniforms=beam.material.uniforms;
+   uniforms.beamLength.value=shown;uniforms.radii.value.set(start.radius,end.radius);uniforms.strength.value=start.strength;
+   uniforms.endPlane.value.set(0,0,0,1);
+   if(shown>=length-.01){
+    const mirror=experiment.mirrors.find(m=>{const angle=m.angle*Math.PI/180,dx=b.x-m.x,dz=b.y-m.y;return Math.abs(-Math.sin(angle)*dx+Math.cos(angle)*dz)<1&&Math.hypot(dx,dz)<30;});
+    if(mirror){const angle=mirror.angle*Math.PI/180;let nx=-Math.sin(angle),nz=Math.cos(angle);if(nx*(a.x-b.x)+nz*(a.y-b.y)<0){nx=-nx;nz=-nz;}uniforms.endPlane.value.set(nx,0,nz,-nx*b.x-nz*b.y+.05);}
+   }
+   beam.position.set(a.x+direction.x*shown/2,OPTICAL_HEIGHT,a.y+direction.z*shown/2);beam.quaternion.setFromUnitVectors(up,direction);
+   floor.position.set(beam.position.x,.24,beam.position.z);floor.quaternion.setFromAxisAngle(up,Math.atan2(-direction.x,-direction.z)).multiply(floorRotation);floor.scale.set(26+(start.radius+end.radius)*1.5,shown,1);floor.material.uniforms.strength.value=start.strength;
+   travelled+=shown;
+  });
+ }
+ function setCamera(t=1,framing){return taskView?configureTaskCamera(camera):showTable?configureLabCamera(camera,t,framing):configureVideoCamera(camera);}
  function project(p,height=OPTICAL_HEIGHT){vector.set(p.x,height,p.y).project(camera);return{x:(vector.x+1)*W/2,y:(1-vector.y)*H/2};}
  function unproject(p){raycaster.setFromCamera(new T.Vector2(p.x/W*2-1,1-p.y/H*2),camera);return raycaster.ray.intersectPlane(plane,intersection)?{x:intersection.x,y:intersection.z}:null;}
  function pick(p){raycaster.setFromCamera(new T.Vector2(p.x/W*2-1,1-p.y/H*2),camera);const roots=[...mirrors.map(m=>m.group).filter(g=>g.visible),source,star];const hits=raycaster.intersectObjects(roots,true);if(!hits.length)return null;let root=hits[0].object;while(root.parent&&root.parent!==scene)root=root.parent;const index=mirrors.findIndex(m=>m.group===root);return index>=0?{type:'mirror',index}:root===source?{type:'source'}:root===star?{type:'star'}:null;}
- function render(experiment,elevation=1,intensity=0,lightPath=[],distance=Infinity,framing){const angle=setCamera(elevation,framing);mirrors.forEach((m,i)=>{m.group.visible=i<experiment.mirrors.length;if(!m.group.visible)return;const p=experiment.mirrors[i];m.group.position.set(p.x,0,p.y);m.swivel.rotation.y=-p.angle*Math.PI/180+(p.frontSign===-1?Math.PI:0);});source.position.set(experiment.source.x,0,experiment.source.y);source.rotation.y=-experiment.sourceAngle*Math.PI/180;lens.material.emissiveIntensity=experiment.lightOn?3:0;batteryIndicator.material.emissiveIntensity=experiment.lightOn?1.2:0;star.position.set(experiment.star.x,0,experiment.star.y);card.rotation.x=-.22;starMaterial.emissiveIntensity=intensity*3.8;glow.intensity=intensity*850;updateBeams(lightPath,distance);renderer.render(scene,camera);return surface;}
+ function render(experiment,elevation=1,intensity=0,lightPath=[],distance=Infinity,framing){const angle=setCamera(elevation,framing);mirrors.forEach((m,i)=>{m.group.visible=i<experiment.mirrors.length;if(!m.group.visible)return;const p=experiment.mirrors[i];m.group.position.set(p.x,0,p.y);m.swivel.rotation.y=-p.angle*Math.PI/180+(p.frontSign===-1?Math.PI:0);});source.position.set(experiment.source.x,0,experiment.source.y);source.rotation.y=-experiment.sourceAngle*Math.PI/180;lens.material.emissiveIntensity=experiment.lightOn?3:0;batteryIndicator.material.emissiveIntensity=experiment.lightOn?1.2:0;star.position.set(experiment.star.x,0,experiment.star.y);card.rotation.x=-.22;starMaterial.emissiveIntensity=intensity*3.8;glow.intensity=intensity*850;updateBeams(lightPath,distance,experiment);updateReflections(experiment,intensity,distance);renderer.render(scene,camera);return surface;}
  setCamera(1);
- return{render,project,unproject,pick,dispose(){const resources=new Set();scene.traverse(o=>{if(o.geometry)resources.add(o.geometry);for(const material of [o.material].flat()){if(!material)continue;resources.add(material);for(const value of Object.values(material)){if(value?.isTexture)resources.add(value);}}});resources.forEach(resource=>resource.dispose());env.dispose();environmentMap.dispose();pmrem.dispose();renderer.dispose();}};
+ return{render,project,unproject,pick,dispose(){const resources=new Set();scene.traverse(o=>{if(o.geometry)resources.add(o.geometry);for(const material of [o.material].flat()){if(!material)continue;resources.add(material);for(const value of Object.values(material)){if(value?.isTexture)resources.add(value);}}});resources.forEach(resource=>resource.dispose());reflectionTargets.forEach(target=>target.dispose());env.dispose();environmentMap.dispose();pmrem.dispose();renderer.dispose();}};
 }
