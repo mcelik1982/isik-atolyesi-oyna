@@ -73,15 +73,23 @@ export async function mountGame({resolveAsset,host=document.body}){
  const s={screen:'cover',task:0,video:0,mediaIndex:0,lastMedia:0,lastSample:0,pendingSeek:0,combinedIntro:false,videoReady:false,experiment:null,selection:mirrorSelection(0),drag:null,generation:0,done:false,muted:false,
   beam:0,hitSince:null,intensity:0,lastTime:0,mobileBlocked:false,resumeVideo:false,pendingNextVideo:null,pointerKind:'mouse'};
  const narrationHistory=createNarrationHistory();
- let disposed=false,effectEpoch=0;
+ let disposed=false,effectEpoch=0,completionBusy=false,pendingSuccess=false;
+ const foregroundWaiters=new Set();
  let narrationQueue=[],narrationBusy=false,narrationEpoch=0,lastUsed=0,shortStar=false;
  const effectPlayers=new Map(),effectTimes=new Map();
  let frame=0,voice=null,voiceEnd=null,voiceToken=0,lab3d=null,repeatDelay=null,repeatTick=null,arrivalAnimation=null;
  const on=(target,type,fn,options={})=>target.addEventListener(type,fn,{signal:abort.signal,...options});
  disposeActiveGame=dispose;
  const asset=name=>{if(!urls.has(name)){const request=Promise.resolve().then(()=>resolveAsset(name));urls.set(name,request);request.catch(()=>urls.delete(name));}return urls.get(name);};
+ const SoundContext=window.AudioContext||window.webkitAudioContext;
+ const soundBank=SoundContext?createDecodedAudio({createContext:()=>new SoundContext(),fetchData:async name=>{const response=await fetch(await asset(name));if(!response.ok)throw new Error('Ses dosyası yüklenemedi: '+name);return response.arrayBuffer();},allowed:()=>!disposed&&!s.muted}):null;
+ async function makeAudio(name,volume=1){if(soundBank)return soundBank.createPlayer(name,volume);const audio=new Audio(await asset(name));audio.volume=volume;return audio;}
+ function unlockAudio(){if(!disposed&&!s.mobileBlocked&&!document.hidden)soundBank?.unlock().catch(()=>{});}
+ on(root,'pointerdown',unlockAudio,{capture:true});on(root,'pointerup',unlockAudio,{capture:true});on(root,'click',unlockAudio,{capture:true});on(root,'keydown',unlockAudio,{capture:true});
+ function wakeForeground(){for(const check of [...foregroundWaiters])check();}
+ function waitForForeground(generation){return new Promise(resolve=>{const check=()=>{if(disposed||generation!==s.generation||(!document.hidden&&!s.mobileBlocked)){foregroundWaiters.delete(check);resolve(!disposed&&generation===s.generation);}};foregroundWaiters.add(check);check();});}
  const rotationSound=createMotionSound({
-  load:async()=>{const audio=new Audio(await asset('ayna-dondur.m4a'));audio.volume=.3;return audio;},
+  load:()=>makeAudio('ayna-dondur.m4a',.3),
   allowed:()=>!disposed&&s.screen==='task'&&!s.done&&!s.muted&&!s.mobileBlocked&&!document.hidden,
   onError:error=>console.warn('Ayna dönüş sesi oynatılamadı:',error)
  });
@@ -130,7 +138,18 @@ export async function mountGame({resolveAsset,host=document.body}){
   video.pause();enterTask(index,true);
  }
  function stopVoice(clearQueue=true){if(clearQueue){narrationQueue=[];narrationBusy=false;narrationEpoch++;}voiceToken++;if(voice){voice.pause();voice.onended=null;voice.onerror=null;voice=null;}if(voiceEnd){voiceEnd();voiceEnd=null;}}
- async function speak(name){stopVoice(false);if(disposed||s.screen!=='task'||s.muted||s.mobileBlocked||document.hidden)return;const token=voiceToken,url=await asset(name);if(disposed||token!==voiceToken||s.screen!=='task'||s.muted||s.mobileBlocked||document.hidden)return;return new Promise(resolve=>{const audio=new Audio(url);voice=audio;voiceEnd=resolve;const end=()=>{if(voice===audio){voice=null;voiceEnd=null;}resolve();};audio.onended=end;audio.onerror=end;audio.play().catch(end);});}
+ async function speak(name){
+  stopVoice(false);if(disposed||s.screen!=='task'||s.muted)return 'skipped';
+  const token=voiceToken,generation=s.generation;
+  if(!await waitForForeground(generation)||token!==voiceToken)return 'cancelled';
+  let audio;try{audio=await makeAudio(name);}catch(error){return 'error';}
+  if(disposed||token!==voiceToken||s.screen!=='task'||s.muted)return 'cancelled';
+  return new Promise(resolve=>{
+   voice=audio;const end=status=>{if(voice===audio){voice=null;voiceEnd=null;}resolve(status);};
+   voiceEnd=()=>end('cancelled');audio.onended=()=>end('ended');audio.onerror=()=>end('error');
+   audio.play().catch(error=>{audio.pause();end(error.name==='NotAllowedError'?'blocked':error.name==='AbortError'?'cancelled':'error');});
+  });
+ }
  function stopEffects(){rotationSound.stop();effectEpoch++;for(const player of effectPlayers.values()){player.pause();player.currentTime=0;}}
  async function effect(key){
   if(s.muted||s.mobileBlocked||document.hidden||s.screen!=='task'||disposed)return;
@@ -138,7 +157,7 @@ export async function mountGame({resolveAsset,host=document.body}){
   if(now-(effectTimes.get(key)||-Infinity)<throttle)return;effectTimes.set(key,now);
   const generation=s.generation,epoch=effectEpoch;
   try{const url=await asset(EFFECTS[key]);if(disposed||epoch!==effectEpoch||generation!==s.generation||s.screen!=='task'||s.muted||s.mobileBlocked||document.hidden)return;
-   let player=effectPlayers.get(key);if(!player){player=new Audio(url);effectPlayers.set(key,player);}player.volume=key==='success'?.28:key==='light'?.16:.11;player.currentTime=0;await player.play();
+   let player=effectPlayers.get(key);if(!player){player=await makeAudio(EFFECTS[key]);effectPlayers.set(key,player);}if(disposed||epoch!==effectEpoch||generation!==s.generation)return;player.volume=key==='success'?.28:key==='light'?.16:.11;player.currentTime=0;await player.play();
   }catch(error){console.warn('Efekt oynatılamadı:',key,error);}
  }
  async function narrate(key,repeat=false){
@@ -155,7 +174,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  function videoFailure(error){console.error(`Video ${s.video+1}`,error,video.error);if(error?.name==='NotAllowedError')return gate('Videoyu sürdürelim','Devam etmek için düğmeye tıkla.');const messages={1:'Oynatma kesildi.',2:'Video yüklenemedi.',3:'Video çözümlenemedi.',4:'Video adresi veya biçimi desteklenmiyor.'};gate('Video başlatılamadı',`Video ${s.video+1}: ${messages[video.error?.code]||error?.message||'Yeniden yüklemeyi dene.'}`,true);}
  async function playVideo(index,offset=0){
   cancelArrival();stopEffects();
-  const generation=++s.generation;cancelAnimationFrame(frame);stopVoice();video.pause();s.video=index;s.mediaIndex=index;s.pendingSeek=offset;s.lastMedia=offset;s.lastSample=performance.now();s.videoReady=false;s.done=false;s.hitSince=null;
+  const generation=++s.generation;wakeForeground();cancelAnimationFrame(frame);stopVoice();video.pause();s.video=index;s.mediaIndex=index;s.pendingSeek=offset;s.lastMedia=offset;s.lastSample=performance.now();s.videoReady=false;s.done=false;s.hitSince=null;
   s.combinedIntro=index===0;
   s.resumeVideo=false;root.querySelector('.gate').hidden=true;show('video');
   el('video-label').textContent=`${index+1} / 5 · ${VIDEO_NAMES[index]}`;refreshPlayer();
@@ -185,7 +204,7 @@ export async function mountGame({resolveAsset,host=document.body}){
   const blendFromVideo=arrived&&s.screen==='video'&&!reducedMotion.matches;
   cancelArrival();
   video.pause();
-  const generation=++s.generation;cancelAnimationFrame(frame);stopVoice();
+  const generation=++s.generation;wakeForeground();completionBusy=false;pendingSuccess=false;cancelAnimationFrame(frame);stopVoice();
   s.task=index;s.experiment=createExperiment(index);s.selection=mirrorSelection(mirrorOrder(index)[0]);
   tableScene.dataset.task=String(index+1);
   menu.open=false;lastUsed=0;shortStar=false;stopEffects();s.drag=null;s.done=false;s.beam=0;s.hitSince=null;s.intensity=0;s.lastTime=0;
@@ -309,11 +328,25 @@ export async function mountGame({resolveAsset,host=document.body}){
   }
  }
  function tick(time=0){if(s.screen!=='task')return;if(!s.mobileBlocked)draw(time);else s.lastTime=0;frame=requestAnimationFrame(tick);}
- async function complete(){
-  if(s.done)return;s.done=true;stopVoice();rotationSound.stop();effect('success');action('light').hidden=true;story.complete(s.task);refreshPlayer();s.drag=null;action('reset').disabled=true;dock.hidden=true;root.querySelector('.success').hidden=false;
-  el('status').textContent='Başardın! Yıldız aydınlandı.';const generation=s.generation;await wait(1200);if(generation!==s.generation)return;if(narrationHistory.claim(s.task,'success'))await speak(NARRATION[s.task].success);if(generation!==s.generation)return;await wait(700);if(generation===s.generation){if(s.mobileBlocked)s.pendingNextVideo=videoAfterTask(s.task);else playVideo(videoAfterTask(s.task));}
+ async function finishCompletion(generation,playSuccess){
+  if(completionBusy)return;completionBusy=true;action('continue').disabled=true;
+  if(!await waitForForeground(generation)){completionBusy=false;return;}
+  const status=playSuccess?await speak(NARRATION[s.task].success):'skipped';
+  if(generation!==s.generation||disposed){completionBusy=false;return;}
+  if(!s.muted&&(status==='blocked'||status==='error')){
+   pendingSuccess=true;completionBusy=false;action('continue').textContent='Sesi dinle ve devam et';action('continue').disabled=false;return;
+  }
+  pendingSuccess=false;completionBusy=false;action('continue').textContent='Devam et';action('continue').disabled=false;
+  await wait(700);if(!await waitForForeground(generation)){completionBusy=false;return;}
+  completionBusy=false;playVideo(videoAfterTask(s.task));
  }
- on(action('start'),'click',()=>{if(mobileTouch&&innerWidth>innerHeight)setFullscreen(true);playVideo(0);});on(video,'ended',updateVideoArrival);on(video,'error',()=>{if(s.screen==='video')videoFailure(video.error);});
+ async function complete(){
+  if(s.done)return;s.done=true;stopVoice();stopEffects();effect('success');action('light').hidden=true;story.complete(s.task);refreshPlayer();s.drag=null;action('reset').disabled=true;dock.hidden=true;action('continue').disabled=true;action('continue').textContent='Devam et';root.querySelector('.success').hidden=false;
+  el('status').textContent='Başardın! Yıldız aydınlandı.';const generation=s.generation;
+  await wait(1200);if(generation!==s.generation)return;
+  await finishCompletion(generation,narrationHistory.claim(s.task,'success'));
+ }
+ on(action('start'),'click',()=>{unlockAudio();soundBank?.preload([...NARRATION.map(n=>n.success),EFFECTS.success]).catch(()=>{});if(mobileTouch&&innerWidth>innerHeight)setFullscreen(true);playVideo(0);});on(video,'ended',updateVideoArrival);on(video,'error',()=>{if(s.screen==='video')videoFailure(video.error);});
  // Keep the single player in sync when a clip becomes ready.
  on(video,'loadeddata',refreshPlayer);
  on(video,'loadedmetadata',()=>{if(s.pendingSeek>0){video.currentTime=s.pendingSeek;s.pendingSeek=0;}s.lastSample=performance.now();});
@@ -334,8 +367,9 @@ export async function mountGame({resolveAsset,host=document.body}){
   const blocked=needsLandscape(innerWidth,innerHeight),was=s.mobileBlocked;s.mobileBlocked=blocked;
   syncArrivalPlayback();updatePlayerGrip();
   root.querySelector('.rotate-notice').hidden=!blocked;root.querySelector('.game-frame').inert=blocked;
-  if(blocked&&!was){stopEffects();stopRepeat();cancelDrag();s.hitSince=null;stopVoice();if(s.screen==='video'&&!video.paused){s.resumeVideo=true;video.pause();refreshPlayer();}}
-  if(!blocked&&was){s.lastTime=0;s.hitSince=null;updateVideoArrival();if(s.pendingNextVideo!==null){const next=s.pendingNextVideo;s.pendingNextVideo=null;s.resumeVideo=false;playVideo(next);}else if(s.resumeVideo&&s.screen==='video'){s.resumeVideo=false;video.play().then(refreshPlayer).catch(videoFailure);}}
+  if(blocked&&!was){stopEffects();soundBank?.suspend().catch(()=>{});stopRepeat();cancelDrag();s.hitSince=null;if(s.screen==='video'&&!video.paused){s.resumeVideo=true;video.pause();refreshPlayer();}}
+  if(!blocked&&was){soundBank?.resume().catch(()=>{});s.lastTime=0;s.hitSince=null;updateVideoArrival();if(s.pendingNextVideo!==null){const next=s.pendingNextVideo;s.pendingNextVideo=null;s.resumeVideo=false;playVideo(next);}else if(s.resumeVideo&&s.screen==='video'){s.resumeVideo=false;video.play().then(refreshPlayer).catch(videoFailure);}}
+  wakeForeground();
  }
  on(window,'resize',updateMobile);on(window,'orientationchange',updateMobile);updateMobile();
  const viewport=document.querySelector('meta[name="viewport"]');if(viewport&&!viewport.content.includes('viewport-fit'))viewport.content+=', viewport-fit=cover';
@@ -344,22 +378,26 @@ export async function mountGame({resolveAsset,host=document.body}){
   if(!document.querySelector(`meta[name="${name}"]`)){const tag=document.createElement('meta');tag.name=name;tag.content=content;document.head.append(tag);}
  }
  const fullscreenButton=root.querySelector('[data-fullscreen]');
- const standalone=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches;
  const fullscreenElement=()=>document.fullscreenElement||document.webkitFullscreenElement;
  const mobileTouch=matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0;
  let lastLandscape=innerWidth>innerHeight,fullscreenBusy=false;
  function updateFullscreen(){
-  const native=!!fullscreenElement(),installed=standalone(),active=native||installed;
-  const label=installed&&!native?'Tam ekran açık':active?'Tam ekrandan çık':'Tam ekran';
-  fullscreenButton.disabled=installed&&!native;fullscreenButton.setAttribute('aria-label',label);fullscreenButton.title=label;fullscreenButton.setAttribute('aria-pressed',String(active));updateMobile();
+  const active=!!fullscreenElement();
+  const label=active?'Tam ekrandan çık':'Tam ekran';
+  fullscreenButton.disabled=false;fullscreenButton.setAttribute('aria-label',label);fullscreenButton.title=label;fullscreenButton.setAttribute('aria-pressed',String(active));updateMobile();
  }
- async function setFullscreen(enter){
+ async function setFullscreen(enter,manual=false){
   if(fullscreenBusy||disposed)return;
-  const active=!!fullscreenElement();if(active===enter||standalone()){updateFullscreen();return;}
+  const active=!!fullscreenElement();if(active===enter){updateFullscreen();return;}
+  if(enter&&manual&&window.self!==window.top&&document.fullscreenEnabled===false){
+   // Embedded preview permissions belong to the editor. A separate preview
+   // is a user-requested escape route without changing Construct settings.
+   window.open(location.href,'isik-oyun-onizleme','popup,width=1280,height=800');return;
+  }
   const method=enter?(root.requestFullscreen||root.webkitRequestFullscreen):(document.exitFullscreen||document.webkitExitFullscreen);
   if(!method)return;
   fullscreenBusy=true;
-  try{await method.call(enter?root:document);}catch(error){/* Browsers may require a direct tap; keep the game and audio running. */}
+  try{await method.call(enter?root:document);}catch(error){if(enter&&manual&&window.self!==window.top)window.open(location.href,'isik-oyun-onizleme','popup,width=1280,height=800');}
   finally{fullscreenBusy=false;if(!disposed){updateFullscreen();if(enter&&mobileTouch&&innerHeight>innerWidth&&fullscreenElement())setFullscreen(false);}}
  }
  function followOrientation(){
@@ -367,14 +405,14 @@ export async function mountGame({resolveAsset,host=document.body}){
   const landscape=innerWidth>innerHeight;if(landscape===lastLandscape)return;lastLandscape=landscape;
   if(!landscape)setFullscreen(false);else if(s.screen!=='cover'&&s.screen!=='finish')setFullscreen(true);
  }
- on(fullscreenButton,'click',()=>setFullscreen(!fullscreenElement()));
+ on(fullscreenButton,'click',()=>setFullscreen(!fullscreenElement(),true));
  on(window,'orientationchange',followOrientation);on(window,'resize',followOrientation);
  on(document,'fullscreenchange',updateFullscreen);on(document,'webkitfullscreenchange',updateFullscreen);updateFullscreen();
  for(const [key,step] of [['rotate-left',-3],['rotate-right',3]]){on(action(key),'pointerdown',e=>{if(e.button!==0||s.done)return;stopRepeat();repeatDelay=setTimeout(()=>{rotate(currentAngle()+step);repeatTick=setInterval(()=>rotate(currentAngle()+step),120);},350);});on(action(key),'pointerleave',stopRepeat);}
  on(window,'keyup',stopRepeat);on(el('angle'),'change',()=>rotationSound.stop());
  on(window,'pointerup',stopRepeat);on(window,'pointercancel',stopRepeat);on(window,'blur',stopRepeat);
- on(action('continue'),'click',()=>{if(s.done)playVideo(videoAfterTask(s.task));});on(action('restart'),'click',()=>{++s.generation;cancelArrival();stopVoice();video.pause();stopEffects();narrationHistory.reset();story=createStoryProgress();show('cover');});
- on(document,'visibilitychange',()=>{syncArrivalPlayback();if(document.hidden){stopEffects();if(s.screen==='video'&&!video.paused){video.pause();refreshPlayer();}stopVoice();}else updateVideoArrival();});
+ on(action('continue'),'click',()=>{if(!s.done||completionBusy)return;unlockAudio();if(pendingSuccess)finishCompletion(s.generation,true);else playVideo(videoAfterTask(s.task));});on(action('restart'),'click',()=>{++s.generation;cancelArrival();stopVoice();video.pause();stopEffects();narrationHistory.reset();story=createStoryProgress();show('cover');});
+ on(document,'visibilitychange',()=>{syncArrivalPlayback();if(document.hidden){stopEffects();soundBank?.suspend().catch(()=>{});if(s.screen==='video'&&!video.paused){video.pause();refreshPlayer();}}else{if(!s.mobileBlocked)soundBank?.resume().catch(()=>{});updateVideoArrival();}wakeForeground();});
  try{
   const names=['baslangic.png','bitis.png','yildiz-parlama.png'];
   const imageLoads=names.map(async name=>{const image=new Image();image.src=await asset(name);await image.decode();images.set(name,image);});
@@ -392,6 +430,36 @@ export async function mountGame({resolveAsset,host=document.body}){
   }
   action('start').disabled=false;el('loading').hidden=true;show('cover');
  }catch(error){if(disposed)return{dispose};console.error(error);const message=root.querySelector('.load-error');message.hidden=false;message.textContent='Görseller veya 3B düzenek yüklenemedi: '+error.message;}
- function dispose(){if(disposed)return;disposed=true;++s.generation;cancelArrival();abort.abort();clearTimeout(playerTimer);stopRepeat();stopVoice();stopEffects();video.pause();video.removeAttribute('src');video.load();cancelAnimationFrame(frame);lab3d?.dispose();root.remove();if(disposeActiveGame===dispose)disposeActiveGame=null;}
+ function dispose(){if(disposed)return;disposed=true;++s.generation;wakeForeground();soundBank?.close();cancelArrival();abort.abort();clearTimeout(playerTimer);stopRepeat();stopVoice();stopEffects();video.pause();video.removeAttribute('src');video.load();cancelAnimationFrame(frame);lab3d?.dispose();root.remove();if(disposeActiveGame===dispose)disposeActiveGame=null;}
  return{dispose};
+}
+
+// Decode once and reuse a gesture-unlocked context on desktop and mobile.
+export function createDecodedAudio({createContext,fetchData,allowed=()=>true}){
+ let context=null,pausedByApp=false,closed=false;const buffers=new Map(),players=new Set();
+ const getContext=()=>{if(closed)throw new Error('Ses sistemi kapalı.');return context??=createContext();};
+ function buffer(name){
+  if(!buffers.has(name)){const task=Promise.resolve().then(()=>fetchData(name)).then(data=>getContext().decodeAudioData(data));buffers.set(name,task);task.catch(()=>buffers.delete(name));}
+  return buffers.get(name);
+ }
+ function unlock(){if(closed)return Promise.resolve();const ctx=getContext();if(pausedByApp)return Promise.resolve();return ctx.state==='running'?Promise.resolve():ctx.resume();}
+ function suspend(){pausedByApp=true;return context&&context.state==='running'?context.suspend():Promise.resolve();}
+ function resume(){pausedByApp=false;return unlock();}
+ function createPlayer(name,initialVolume=1){
+  let source=null,gain=null,token=0,volume=initialVolume;
+  const player={paused:true,currentTime:0,loop:false,onended:null,onerror:null,
+   async play(){
+    const request=++token,data=await buffer(name),ctx=getContext();if(request!==token)return;
+    if(!allowed()){const error=new Error('Ses oynatma iptal edildi.');error.name='AbortError';throw error;}
+    if(ctx.state!=='running'&&!pausedByApp){const error=new Error('Ses için dokunma gerekiyor.');error.name='NotAllowedError';throw error;}
+    release();source=ctx.createBufferSource();gain=ctx.createGain();gain.gain.value=volume;source.buffer=data;source.loop=player.loop;source.connect(gain);gain.connect(ctx.destination);player.paused=false;
+    const current=source;source.onended=()=>{if(source!==current)return;release();player.paused=true;player.currentTime=0;player.onended?.();};source.start(0,player.currentTime);
+   },
+   pause(){token++;release();player.paused=true;player.currentTime=0;}
+  };
+  function release(){if(source){source.onended=null;try{source.stop();}catch{}source.disconnect();source=null;}gain?.disconnect();gain=null;}
+  Object.defineProperty(player,'volume',{get:()=>volume,set:value=>{volume=value;if(gain)gain.gain.value=value;}});
+  players.add(player);return player;
+ }
+ return{unlock,suspend,resume,createPlayer,preload:names=>Promise.all(names.map(buffer)),close(){if(closed)return;closed=true;players.forEach(p=>p.pause());players.clear();buffers.clear();context?.close().catch(()=>{});}};
 }
