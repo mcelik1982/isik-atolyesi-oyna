@@ -249,3 +249,20 @@
  #isik-oyun .story-player button{width:30px;height:30px;min-width:30px;min-height:30px}
  #isik-oyun .story-time{font-size:10px}
 }
+
+/* Object controls leave the table clear; secondary settings open on demand. */
+#isik-oyun .experiment-menu{position:absolute;right:2%;bottom:4%;z-index:5;color:#34434d;font-size:clamp(11px,1cqw,17px)}
+#isik-oyun .experiment-menu>summary{cursor:pointer;min-height:36px;padding:9px 16px;border:1px solid #e6d9c6;border-radius:12px;background:#fffaf2f5;box-shadow:0 2px 8px #0002}
+#isik-oyun .experiment-settings{position:absolute;right:0;bottom:calc(100% + 8px);width:min(360px,90cqw);max-height:65cqh;overflow:auto;padding:12px;border:1px solid #e6d9c6;border-radius:14px;background:#fffaf2fa}
+#isik-oyun .experiment-settings .task-toolbar,#isik-oyun .experiment-settings .lab-controls{position:static;inset:auto;width:100%;margin:0;padding:0;background:none;border:0;box-shadow:none;transform:none;animation:none}
+#isik-oyun .experiment-settings .task-toolbar{display:flex;justify-content:space-between;margin-bottom:12px}
+#isik-oyun .experiment-settings .control-panel{display:flex;flex-wrap:wrap;padding:0;gap:10px;border:0;box-shadow:none;background:none}
+#isik-oyun .experiment-settings .control-panel>div,#isik-oyun .experiment-settings .angle-setting{border:0;padding:0}
+#isik-oyun .experiment-settings .selection-group,#isik-oyun .experiment-settings .angle-setting{width:100%}
+#isik-oyun .experiment-settings .control-instruction{margin:10px 0 0;padding:0;background:none}
+#isik-oyun .table-scene .source-light{position:absolute;z-index:4;min-height:36px;white-space:nowrap;border:1px solid #ef972d;border-radius:10px;padding:7px 14px;background:linear-gradient(145deg,#ffd08c,#ffb353 60%,#ff9b32);color:#3e2b15;box-shadow:0 2px 6px #0002;font-size:clamp(11px,1.05cqw,18px)}
+#isik-oyun .source-light::before{content:'☀';margin-right:6px}
+#isik-oyun .table-scene .source-light[aria-pressed=true]{background:#58a475;color:white;border-color:#438760}
+
+#isik-oyun .experiment-settings .object-tabs{flex-wrap:wrap}
+#isik-oyun .experiment-menu>summary:focus-visible{outline:3px solid #1f6298;outline-offset:2px}

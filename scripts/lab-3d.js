@@ -160,13 +160,13 @@ export function createLab3D(models,{transparentBackground=false,showTable=true,t
  mirrorShape.moveTo(-halfW+corner,-halfH);mirrorShape.lineTo(halfW-corner,-halfH);mirrorShape.quadraticCurveTo(halfW,-halfH,halfW,-halfH+corner);mirrorShape.lineTo(halfW,halfH-corner);mirrorShape.quadraticCurveTo(halfW,halfH,halfW-corner,halfH);mirrorShape.lineTo(-halfW+corner,halfH);mirrorShape.quadraticCurveTo(-halfW,halfH,-halfW,halfH-corner);mirrorShape.lineTo(-halfW,-halfH+corner);mirrorShape.quadraticCurveTo(-halfW,-halfH,-halfW+corner,-halfH);
  const reflectiveGeometry=new T.ShapeGeometry(mirrorShape,8);
  for(const mirror of mirrors){
-  const size=profile.width<=1000?256:512;
-  const target=new T.WebGLRenderTarget(size,Math.round(size*H/W),{depthBuffer:true});
+  const size=profile.width<=1000?1024:2048;
+  const target=new T.WebGLRenderTarget(size,Math.round(size*H/W),{depthBuffer:true,samples:Math.min(4,renderer.capabilities.maxSamples)});
   const matrix=new T.Matrix4();
   const material=new T.ShaderMaterial({name:'Canlı ön yüz yansıması',side:T.FrontSide,
    uniforms:{reflection:{value:target.texture},projection:{value:matrix}},
    vertexShader:`uniform mat4 projection;varying vec4 reflectedUv;void main(){reflectedUv=projection*vec4(position,1.0);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-   fragmentShader:`uniform sampler2D reflection;varying vec4 reflectedUv;void main(){vec3 image=texture2DProj(reflection,reflectedUv).rgb;gl_FragColor=vec4(mix(vec3(.52,.59,.62),image,.94),1.0);
+   fragmentShader:`uniform sampler2D reflection;varying vec4 reflectedUv;void main(){vec3 image=texture2DProj(reflection,reflectedUv).rgb;gl_FragColor=vec4(mix(vec3(.52,.59,.62),image,.99),1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
    }`});
@@ -255,9 +255,18 @@ export function createLab3D(models,{transparentBackground=false,showTable=true,t
  }
  function setCamera(t=1,framing){return taskView?configureTaskCamera(camera):showTable?configureLabCamera(camera,t,framing):configureVideoCamera(camera);}
  function project(p,height=OPTICAL_HEIGHT){vector.set(p.x,height,p.y).project(camera);return{x:(vector.x+1)*W/2,y:(1-vector.y)*H/2};}
+ function objectBounds(){
+  const roots=[{object:source,type:'source'},{object:star,type:'star'},...mirrors.filter(m=>m.group.visible).map(m=>({object:m.group,type:'mirror'}))];
+  return roots.map(({object,type})=>{
+   const box=new T.Box3();object.traverse(part=>{if(!part.isMesh||part.material===contactMaterial)return;if(!part.geometry.boundingBox)part.geometry.computeBoundingBox();box.union(part.geometry.boundingBox.clone().applyMatrix4(part.matrixWorld));});
+   const result={type,left:Infinity,top:Infinity,right:-Infinity,bottom:-Infinity};
+   for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){vector.set(x,y,z).project(camera);const px=(vector.x+1)*W/2,py=(1-vector.y)*H/2;result.left=Math.min(result.left,px);result.right=Math.max(result.right,px);result.top=Math.min(result.top,py);result.bottom=Math.max(result.bottom,py);}
+   return result;
+  });
+ }
  function unproject(p){raycaster.setFromCamera(new T.Vector2(p.x/W*2-1,1-p.y/H*2),camera);return raycaster.ray.intersectPlane(plane,intersection)?{x:intersection.x,y:intersection.z}:null;}
  function pick(p){raycaster.setFromCamera(new T.Vector2(p.x/W*2-1,1-p.y/H*2),camera);const roots=[...mirrors.map(m=>m.group).filter(g=>g.visible),source,star];const hits=raycaster.intersectObjects(roots,true);if(!hits.length)return null;let root=hits[0].object;while(root.parent&&root.parent!==scene)root=root.parent;const index=mirrors.findIndex(m=>m.group===root);return index>=0?{type:'mirror',index}:root===source?{type:'source'}:root===star?{type:'star'}:null;}
  function render(experiment,elevation=1,intensity=0,lightPath=[],distance=Infinity,framing){const angle=setCamera(elevation,framing);mirrors.forEach((m,i)=>{m.group.visible=i<experiment.mirrors.length;if(!m.group.visible)return;const p=experiment.mirrors[i];m.group.position.set(p.x,0,p.y);m.swivel.rotation.y=-p.angle*Math.PI/180+(p.frontSign===-1?Math.PI:0);});source.position.set(experiment.source.x,0,experiment.source.y);source.rotation.y=-experiment.sourceAngle*Math.PI/180;lens.material.emissiveIntensity=experiment.lightOn?3:0;batteryIndicator.material.emissiveIntensity=experiment.lightOn?1.2:0;star.position.set(experiment.star.x,0,experiment.star.y);card.rotation.x=-.22;starMaterial.emissiveIntensity=intensity*3.8;glow.intensity=intensity*850;updateBeams(lightPath,distance,experiment);updateReflections(experiment,intensity,distance);renderer.render(scene,camera);return surface;}
  setCamera(1);
- return{render,project,unproject,pick,dispose(){const resources=new Set();scene.traverse(o=>{if(o.geometry)resources.add(o.geometry);for(const material of [o.material].flat()){if(!material)continue;resources.add(material);for(const value of Object.values(material)){if(value?.isTexture)resources.add(value);}}});resources.forEach(resource=>resource.dispose());reflectionTargets.forEach(target=>target.dispose());env.dispose();environmentMap.dispose();pmrem.dispose();renderer.dispose();}};
+ return{render,project,unproject,pick,objectBounds,dispose(){const resources=new Set();scene.traverse(o=>{if(o.geometry)resources.add(o.geometry);for(const material of [o.material].flat()){if(!material)continue;resources.add(material);for(const value of Object.values(material)){if(value?.isTexture)resources.add(value);}}});resources.forEach(resource=>resource.dispose());reflectionTargets.forEach(target=>target.dispose());env.dispose();environmentMap.dispose();pmrem.dispose();renderer.dispose();}};
 }
