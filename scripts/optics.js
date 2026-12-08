@@ -127,3 +127,19 @@ export function createNarrationHistory(){
  const played=new Set();
  return{claim(task,cue,repeat=false){const key=task+':'+cue;if(!repeat&&played.has(key))return false;played.add(key);return true;},reset(){played.clear();}};
 }
+
+// A movement sound owns one player and stops on release or a short idle gap.
+export function createMotionSound({load,allowed=()=>true,setTimer=setTimeout,clearTimer=clearTimeout,idleMs=180,onError=()=>{}}){
+ let player=null,loading=null,timer=null,epoch=0,starting=false;
+ function stop(){epoch++;starting=false;clearTimer(timer);timer=null;if(player){player.pause();player.currentTime=0;}}
+ async function pulse(){
+  if(!allowed()){stop();return;}
+  clearTimer(timer);timer=setTimer(stop,idleMs);
+  if(starting||(player&&!player.paused))return;
+  starting=true;const token=epoch;
+  try{loading??=Promise.resolve().then(load);player=await loading;if(token!==epoch||!allowed())return;player.loop=true;await player.play();}
+  catch(error){if(token===epoch){loading=null;stop();onError(error);}}
+  finally{if(token===epoch)starting=false;}
+ }
+ return{pulse,stop};
+}

@@ -1,4 +1,4 @@
-import {nextAfterVideo,videoAfterTask,createStoryProgress,createNarrationHistory,STORY_TASK_TIMES,STORY_DURATION} from './optics.js';
+import {nextAfterVideo,videoAfterTask,createStoryProgress,createNarrationHistory,createMotionSound,STORY_TASK_TIMES,STORY_DURATION} from './optics.js';
 import {createExperiment,traceExperiment,setObjectAngle,objectPoint,moveLabObject,mirrorOrder,easyMirrorAngle,rotationHandles,rotationFromHandle} from './overhead-lab.js';
 import {createLab3D,loadLabModels} from './lab-3d.js';
 import {needsLandscape,nearestTouchHandle,acceptsPointer,placeOverlay} from './mobile-support.js';
@@ -6,9 +6,9 @@ const W=1000,H=562.5,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const INTRO_SECOND_PART=8;
 const VIDEO_NAMES=['Deneye başlıyoruz','Işığın yönünü değiştir','Yeni bir ışık yolu','Işık atölyesi','Birlikte başardık'];
 const NARRATION=[
- {intro:'anlatici-01-01.mp3',turn:'ayna-dondur.m4a',target:'anlatici-01-03.m4a',success:'anlatici-01-04.m4a'},
- {intro:'anlatici-02-01.m4a',turn:'ayna-dondur.m4a',next:'anlatici-02-02.m4a',success:'anlatici-02-03.m4a'},
- {intro:'anlatici-03-01.m4a',turn:'ayna-dondur.m4a',short:'anlatici-03-02.m4a',first:'anlatici-03-03.m4a',next:'anlatici-03-04.m4a',success:'anlatici-03-05.m4a'}
+ {intro:'anlatici-01-01.mp3',target:'anlatici-01-03.m4a',success:'anlatici-01-04.m4a'},
+ {intro:'anlatici-02-01.m4a',next:'anlatici-02-02.m4a',success:'anlatici-02-03.m4a'},
+ {intro:'anlatici-03-01.m4a',short:'anlatici-03-02.m4a',first:'anlatici-03-03.m4a',next:'anlatici-03-04.m4a',success:'anlatici-03-05.m4a'}
 ];
 const EFFECTS={light:'efekt-01.m4a',select:'efekt-02.m4a',mirror:'efekt-05.m4a',short:'efekt-06.m4a',success:'efekt-07.m4a',transition:'efekt-08.m4a'};
 const mirrorSelection=index=>({type:'mirror',index});
@@ -80,6 +80,11 @@ export async function mountGame({resolveAsset,host=document.body}){
  const on=(target,type,fn,options={})=>target.addEventListener(type,fn,{signal:abort.signal,...options});
  disposeActiveGame=dispose;
  const asset=name=>{if(!urls.has(name)){const request=Promise.resolve().then(()=>resolveAsset(name));urls.set(name,request);request.catch(()=>urls.delete(name));}return urls.get(name);};
+ const rotationSound=createMotionSound({
+  load:async()=>{const audio=new Audio(await asset('ayna-dondur.m4a'));audio.volume=.3;return audio;},
+  allowed:()=>!disposed&&s.screen==='task'&&!s.done&&!s.muted&&!s.mobileBlocked&&!document.hidden,
+  onError:error=>console.warn('Ayna dönüş sesi oynatılamadı:',error)
+ });
  function show(name){
   s.screen=name;root.dataset.screen=name;
   root.querySelectorAll('[data-screen]').forEach(section=>section.hidden=section.dataset.screen!==name);
@@ -121,7 +126,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  }
  function stopVoice(clearQueue=true){if(clearQueue){narrationQueue=[];narrationBusy=false;narrationEpoch++;}voiceToken++;if(voice){voice.pause();voice.onended=null;voice.onerror=null;voice=null;}if(voiceEnd){voiceEnd();voiceEnd=null;}}
  async function speak(name){stopVoice(false);if(disposed||s.screen!=='task'||s.muted||s.mobileBlocked||document.hidden)return;const token=voiceToken,url=await asset(name);if(disposed||token!==voiceToken||s.screen!=='task'||s.muted||s.mobileBlocked||document.hidden)return;return new Promise(resolve=>{const audio=new Audio(url);voice=audio;voiceEnd=resolve;const end=()=>{if(voice===audio){voice=null;voiceEnd=null;}resolve();};audio.onended=end;audio.onerror=end;audio.play().catch(end);});}
- function stopEffects(){effectEpoch++;for(const player of effectPlayers.values()){player.pause();player.currentTime=0;}}
+ function stopEffects(){rotationSound.stop();effectEpoch++;for(const player of effectPlayers.values()){player.pause();player.currentTime=0;}}
  async function effect(key){
   if(s.muted||s.mobileBlocked||document.hidden||s.screen!=='task'||disposed)return;
   const now=performance.now(),throttle=key==='drag'?1000:key==='turn'?220:120;
@@ -225,7 +230,7 @@ export async function mountGame({resolveAsset,host=document.body}){
   if(!s.done)el('instruction').textContent=s.experiment.editing?'Nesneleri sürükle, aynaları çevir.':'Işığı aç. Aynaları sırayla çevir: '+mirrorOrder(s.task).map(i=>i+1).join(' → ')+' → yıldız.';
  }
  function changed(){s.beam=s.experiment.lightOn?4000:0;s.hitSince=null;controls();}
- function rotate(angle){if(s.done||s.screen!=='task'||s.selection.type==='star')return;const requested=Math.round(angle*10)/10,value=s.selection.type==='mirror'?easyMirrorAngle(s.task,s.experiment,s.selection.index,requested):requested;if(s.selection.type==='mirror'&&Math.abs(currentAngle()-value)>.05)narrate('turn');setObjectAngle(s.experiment,s.selection,value);changed();}
+ function rotate(angle){if(s.done||s.screen!=='task'||s.selection.type==='star')return;const requested=Math.round(angle*10)/10,value=s.selection.type==='mirror'?easyMirrorAngle(s.task,s.experiment,s.selection.index,requested):requested;if(s.selection.type==='mirror'&&Math.abs(currentAngle()-value)>.05)rotationSound.pulse();setObjectAngle(s.experiment,s.selection,value);changed();}
  function toggleLight(){if(s.done)return;s.experiment.lightOn=!s.experiment.lightOn;if(s.experiment.lightOn){effect('light');if(s.task===2)narrate('first');}changed();}
  function point(e){const r=canvas.getBoundingClientRect();return lab3d.unproject({x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H})||{x:-1000,y:-1000};}
  function angleHandles(selection=s.selection){if(selection.type==='star'||s.done)return[];const object=objectPoint(s.experiment,selection),angle=selection.type==='mirror'?object.angle:s.experiment.sourceAngle;return rotationHandles(object,angle,selection.type==='mirror');}
@@ -245,7 +250,7 @@ export async function mountGame({resolveAsset,host=document.body}){
   if(drag.moved){moveLabObject(s.task,s.experiment,drag.selection,{x:p.x-drag.offset.x,y:p.y-drag.offset.y});changed();}
  });
  on(canvas,'pointerup',e=>{if(!s.drag||!acceptsPointer(s.drag,e))return;s.drag=null;canvas.style.cursor='grab';s.hitSince=null;controls();});
- function cancelDrag(){if(!s.drag)return;if(s.drag.mode==='move')Object.assign(objectPoint(s.experiment,s.drag.selection),s.drag.original);else setObjectAngle(s.experiment,s.drag.selection,s.drag.originalAngle);s.drag=null;changed();}
+ function cancelDrag(){rotationSound.stop();if(!s.drag)return;if(s.drag.mode==='move')Object.assign(objectPoint(s.experiment,s.drag.selection),s.drag.original);else setObjectAngle(s.experiment,s.drag.selection,s.drag.originalAngle);s.drag=null;changed();}
  on(canvas,'pointercancel',e=>{if(acceptsPointer(s.drag,e))cancelDrag();});on(canvas,'lostpointercapture',e=>{if(s.drag&&acceptsPointer(s.drag,e))cancelDrag();});
  on(canvas,'wheel',e=>{if(s.screen!=='task'||s.done||s.selection.type==='star')return;e.preventDefault();rotate(currentAngle()+(e.deltaY<0?1:-1)*(e.altKey?.1:e.shiftKey?5:1));},{passive:false});
  on(canvas,'keydown',e=>{
@@ -300,7 +305,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  }
  function tick(time=0){if(s.screen!=='task')return;if(!s.mobileBlocked)draw(time);else s.lastTime=0;frame=requestAnimationFrame(tick);}
  async function complete(){
-  if(s.done)return;s.done=true;stopVoice();effect('success');action('light').hidden=true;menu.hidden=true;story.complete(s.task);refreshPlayer();s.drag=null;action('reset').disabled=true;dock.hidden=true;root.querySelector('.success').hidden=false;
+  if(s.done)return;s.done=true;stopVoice();rotationSound.stop();effect('success');action('light').hidden=true;menu.hidden=true;story.complete(s.task);refreshPlayer();s.drag=null;action('reset').disabled=true;dock.hidden=true;root.querySelector('.success').hidden=false;
   el('status').textContent='Başardın! Yıldız aydınlandı.';const generation=s.generation;await wait(1200);if(generation!==s.generation)return;if(narrationHistory.claim(s.task,'success'))await speak(NARRATION[s.task].success);if(generation!==s.generation)return;await wait(700);if(generation===s.generation){if(s.mobileBlocked)s.pendingNextVideo=videoAfterTask(s.task);else playVideo(videoAfterTask(s.task));}
  }
  on(action('start'),'click',()=>playVideo(0));on(video,'ended',updateVideoArrival);on(video,'error',()=>{if(s.screen==='video')videoFailure(video.error);});
@@ -318,7 +323,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  on(action('resume'),'click',async()=>{if(action('resume').dataset.retry==='true')return playVideo(s.video);try{await video.play();root.querySelector('.gate').hidden=true;}catch(error){videoFailure(error);}});
  ['sound-video','sound-task'].forEach(name=>on(action(name),'click',mute));on(action('listen'),'click',()=>{if(!s.done){stopVoice();narrate('intro',true);};});on(action('reset'),'click',()=>{if(!s.done)enterTask(s.task);});
  on(action('rotate-left'),'click',()=>rotate(currentAngle()-3));on(action('rotate-right'),'click',()=>rotate(currentAngle()+3));on(el('angle'),'input',()=>rotate(Number(el('angle').value)));on(action('light'),'click',toggleLight);on(action('edit'),'click',()=>{if(s.done)return;s.experiment.editing=!s.experiment.editing;cancelDrag();if(!s.experiment.editing&&s.selection.type!=='mirror')s.selection=mirrorSelection(mirrorOrder(s.task)[0]);controls();});
- function stopRepeat(){clearTimeout(repeatDelay);clearInterval(repeatTick);repeatDelay=repeatTick=null;}
+ function stopRepeat(){rotationSound.stop();clearTimeout(repeatDelay);clearInterval(repeatTick);repeatDelay=repeatTick=null;}
  function updateMobile(){
   const blocked=needsLandscape(innerWidth,innerHeight),was=s.mobileBlocked;s.mobileBlocked=blocked;
   syncArrivalPlayback();
@@ -331,6 +336,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  root.querySelectorAll('[data-fullscreen]').forEach(button=>{button.hidden=!root.requestFullscreen;on(button,'click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen();}catch(error){el('status').textContent='Tam ekran bu tarayıcıda kullanılamıyor.';}});});
  on(document,'fullscreenchange',()=>{root.querySelectorAll('[data-fullscreen]').forEach(button=>{button.textContent='⛶';button.setAttribute('aria-label',document.fullscreenElement?'Tam ekrandan çık':'Tam ekran');});updateMobile();});
  for(const [key,step] of [['rotate-left',-3],['rotate-right',3]]){on(action(key),'pointerdown',e=>{if(e.button!==0||s.done)return;stopRepeat();repeatDelay=setTimeout(()=>{rotate(currentAngle()+step);repeatTick=setInterval(()=>rotate(currentAngle()+step),120);},350);});on(action(key),'pointerleave',stopRepeat);}
+ on(window,'keyup',stopRepeat);on(el('angle'),'change',()=>rotationSound.stop());
  on(window,'pointerup',stopRepeat);on(window,'pointercancel',stopRepeat);on(window,'blur',stopRepeat);
  on(action('continue'),'click',()=>{if(s.done)playVideo(videoAfterTask(s.task));});on(action('restart'),'click',()=>{++s.generation;cancelArrival();stopVoice();video.pause();stopEffects();narrationHistory.reset();story=createStoryProgress();show('cover');});
  on(document,'visibilitychange',()=>{syncArrivalPlayback();if(document.hidden){stopEffects();if(s.screen==='video'&&!video.paused){video.pause();refreshPlayer();}stopVoice();}else updateVideoArrival();});
