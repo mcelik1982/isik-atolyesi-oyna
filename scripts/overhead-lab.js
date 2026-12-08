@@ -3,11 +3,11 @@ import {traceLight} from './optics.js';
 import {normalizeAngle} from './optical-lab.js';
 export {normalizeAngle,setObjectAngle,objectPoint} from './optical-lab.js';
 export const WORK_AREA={left:78,right:780,top:92,bottom:476};
-// Fixed calibration from the final video frames. Task 3 lifts mirror 3 toward
-// the back of the mat to open an unobstructed 1 -> 2 -> 3 -> star route.
+// Keep the first two film-calibrated arrangements; the third uses a clear
+// left-to-right high / low / high route so each reflection is easy to follow.
 export const projectToTable=p=>({x:60+p.x*.72,y:90+(p.y-300)*1.85});
 const outline=(center,radius=23)=>Array.from({length:10},(_,i)=>{const a=-Math.PI/2+i*Math.PI/5,r=i%2?radius*.46:radius;return{x:center.x+Math.cos(a)*r,y:center.y+Math.sin(a)*r};});
-export const LAB_SCENES=TABLE_SCENES.map((scene,index)=>({...scene,camera:{zoom:1,cx:500,cy:281.25},source:projectToTable(scene.source),target:projectToTable(scene.target),mirrors:scene.mirrors.map((m,id)=>index===2&&id===2?{x:projectToTable(m).x,y:175}:projectToTable(m))}));
+export const LAB_SCENES=TABLE_SCENES.map((scene,index)=>({...scene,camera:{zoom:1,cx:500,cy:281.25},source:projectToTable(scene.source),target:index===2?{x:710,y:390}:projectToTable(scene.target),mirrors:index===2?[{x:340,y:190},{x:470,y:390},{x:640,y:190}]:scene.mirrors.map(projectToTable)}));
 export const mirrorOrder=index=>LAB_SCENES[index].mirrors.map((_,i)=>i);
 export const surfaceAngle=angle=>((angle+90)%180+180)%180-90;
 export function rotationHandles(object,angle,dual=true){const a=angle*Math.PI/180;return(dual?[1,-1]:[1]).map(side=>({x:object.x+Math.cos(a)*40*side,y:object.y+Math.sin(a)*40*side,side}));}
