@@ -26,12 +26,37 @@ export function guidedAngle(index,experiment,id){
 // bend a traced ray or move its collision point away from the glass surface.
 export function easyMirrorAngle(index,experiment,id,requested){const m=experiment.mirrors[id],value=normalizeAngle(requested);if(experiment.editing)return value;const target=guidedAngle(index,experiment,id),before=Math.abs(normalizeAngle(m.angle-target)),after=Math.abs(normalizeAngle(value-target));return after<=3.5&&(after<before||before<.001&&after<=1.5)?target:value;}
 export function objectShape(index,selection){const home=selection.type==='mirror'?LAB_SCENES[index].mirrors[selection.index]:selection.type==='star'?LAB_SCENES[index].target:LAB_SCENES[index].source;const r=selection.type==='source'?32:selection.type==='star'?25:31;return{...home,rect:selection.type==='source'?[home.x-50,home.y-28,58,56]:[home.x-r,home.y-r,r*2,r*2],polygon:outline(home,r)};}
+// Cover each model's full horizontal envelope, including mirror handles and
+// the source chassis. Its pivot is at the lens, 51 units ahead of the body.
+export function objectFootprint(experiment,selection){
+ const object=selection.type==='mirror'?experiment.mirrors[selection.index]:selection.type==='star'?experiment.star:experiment.source;
+ if(selection.type==='source'){const a=experiment.sourceAngle*Math.PI/180;return{x:object.x-51*Math.cos(a),y:object.y-51*Math.sin(a),radius:72};}
+ return{x:object.x,y:object.y,radius:selection.type==='mirror'?44:34};
+}
 export function moveLabObject(index,experiment,selection,point){
- if(!experiment.editing)return false;
+ if(!experiment.editing||!Number.isFinite(point.x)||!Number.isFinite(point.y))return false;
  const object=selection.type==='mirror'?experiment.mirrors[selection.index]:selection.type==='star'?experiment.star:experiment.source;
  const radius=selection.type==='source'?36:32;
- object.x=Math.max(WORK_AREA.left+radius,Math.min(WORK_AREA.right-radius,point.x));
- object.y=Math.max(WORK_AREA.top+radius,Math.min(WORK_AREA.bottom-radius,point.y));return true;
+ const target={x:Math.max(WORK_AREA.left+radius,Math.min(WORK_AREA.right-radius,point.x)),y:Math.max(WORK_AREA.top+radius,Math.min(WORK_AREA.bottom-radius,point.y))};
+ const dx=target.x-object.x,dy=target.y-object.y,lengthSquared=dx*dx+dy*dy;
+ if(lengthSquared<1e-12)return false;
+ const from=objectFootprint(experiment,selection);
+ const others=[{type:'source'},{type:'star'},...experiment.mirrors.map((_,index)=>({type:'mirror',index}))].filter(other=>other.type!==selection.type||other.index!==selection.index);
+ let fraction=1;
+ for(const other of others){
+  const obstacle=objectFootprint(experiment,other),x=from.x-obstacle.x,y=from.y-obstacle.y,r=from.radius+obstacle.radius+4;
+  const c=x*x+y*y-r*r,toward=x*dx+y*dy;
+  // A previously overlapping arrangement may be pulled apart, never deeper in.
+  if(c<0){if(toward<0)fraction=0;continue;}
+  const discriminant=toward*toward-lengthSquared*c;
+  if(toward>=0||discriminant<0)continue;
+  const contact=(-toward-Math.sqrt(discriminant))/lengthSquared;
+  if(contact>=0&&contact<=fraction)fraction=Math.max(0,contact-1e-6);
+ }
+ // Sweeping the entire drag segment also catches fast mouse and touch moves:
+ // a free endpoint on the far side cannot tunnel through another object.
+ object.x+=dx*fraction;object.y+=dy*fraction;
+ return fraction>0;
 }
 export function traceExperiment(index,experiment){
  const a=experiment.sourceAngle*Math.PI/180,targetPolygon=outline(experiment.star);
