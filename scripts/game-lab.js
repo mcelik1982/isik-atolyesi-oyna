@@ -89,7 +89,7 @@ export async function mountGame({resolveAsset,host=document.body}){
  function wakeForeground(){for(const check of [...foregroundWaiters])check();}
  function waitForForeground(generation){return new Promise(resolve=>{const check=()=>{if(disposed||generation!==s.generation||(!document.hidden&&!s.mobileBlocked)){foregroundWaiters.delete(check);resolve(!disposed&&generation===s.generation);}};foregroundWaiters.add(check);check();});}
  const rotationSound=createMotionSound({
-  load:()=>makeAudio('ayna-dondur.m4a',.3),
+  load:()=>makeAudio('aynadonus.m4a',.3),
   allowed:()=>!disposed&&s.screen==='task'&&!s.done&&!s.muted&&!s.mobileBlocked&&!document.hidden,
   onError:error=>console.warn('Ayna dönüş sesi oynatılamadı:',error)
  });
